@@ -1,4 +1,3 @@
-
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -12,14 +11,14 @@ import {
 } from 'typeorm';
 
 import { Shop } from '../../shops/entities/shop.entity';
-import { Product } from './product.entity';
-import { ProductType } from '../enums/product-type.enum';
+import { ProductType } from '../../products/enums/product-type.enum';
+import { Product } from '../../products/entities/product.entity';
 
 @Entity('categories')
 @Unique('UQ_categories_shop_code', ['shopId', 'code'])
 @Unique('UQ_categories_shop_name', ['shopId', 'name'])
 export class Category {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;
 
   // دکان مالک دسته‌بندی

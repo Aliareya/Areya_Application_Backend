@@ -1,4 +1,3 @@
-
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -11,12 +10,11 @@ import {
   Unique,
 } from 'typeorm';
 
-import { Shop } from '../../shops/entities/shop.entity';
-import { Category } from './category.entity';
-import { Color } from '../../colors/entities/color.entity';
-import { ProductVariant } from './product-variant.entity';
+import { Category } from '../../../api/categories/entities/category.entity';
 import { ProductType } from '../enums/product-type.enum';
-
+import { Color } from '../../../api/colors/entities/color.entity';
+import { ProductVariant } from './product-variant.entity';
+import { Shop } from '../../../api/shops/entities/shop.entity';
 
 @Entity('products')
 @Unique('uq_products_shop_code', ['shopId', 'code'])

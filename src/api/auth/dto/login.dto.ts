@@ -1,8 +1,4 @@
-import {
-  IsString,
-  MinLength,
-  MaxLength,
-} from 'class-validator';
+import { IsString, MinLength, MaxLength } from 'class-validator';
 
 export class LoginDto {
   @IsString({ message: 'ایمیل یا شماره تماس باید به شکل متن باشد.' })
