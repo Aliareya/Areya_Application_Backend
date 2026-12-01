@@ -1,4 +1,3 @@
-
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -15,17 +14,13 @@ import { Color } from '../../colors/entities/color.entity';
 import { Size } from '../../sizes/entities/size.entity';
 
 @Entity('product_variants')
-@Unique('UQ_product_variant_combination', [
-  'productId',
-  'colorId',
-  'sizeId',
-])
+@Unique('UQ_product_variants_code', ['code'])
 export class ProductVariant {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;
 
-  // Product
-  @Column({ type: 'uuid', name: 'product_id' })
+  // محصول اصلی
+  @Column({ type: 'bigint', name: 'product_id' })
   productId!: string;
 
   @ManyToOne(() => Product, (product) => product.variants, {
@@ -38,46 +33,87 @@ export class ProductVariant {
   })
   product!: Product;
 
-  // Color
-  @Column({ type: 'bigint', name: 'color_id' })
-  colorId!: string;
+  // نوع پارچه
+  @Column({
+    name: 'fabric_type',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  fabricType!: string | null;
+
+  // رنگ
+  @Column({
+    name: 'color_id',
+    type: 'bigint',
+    nullable: true,
+  })
+  colorId!: string | null;
 
   @ManyToOne(() => Color, {
-    nullable: false,
+    nullable: true,
     onDelete: 'RESTRICT',
   })
   @JoinColumn({
     name: 'color_id',
     foreignKeyConstraintName: 'FK_product_variants_color',
   })
-  color!: Color;
+  color!: Color | null;
 
-  // Size
-  @Column({ type: 'bigint', name: 'size_id' })
-  sizeId!: string;
+  // عرض پارچه به سانتی‌متر
+  @Column({
+    name: 'width_cm',
+    type: 'numeric',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+  })
+  widthCm!: string | null;
+
+  // سایز لباس
+  @Column({
+    name: 'size_id',
+    type: 'bigint',
+    nullable: true,
+  })
+  sizeId!: string | null;
 
   @ManyToOne(() => Size, {
-    nullable: false,
+    nullable: true,
     onDelete: 'RESTRICT',
   })
   @JoinColumn({
     name: 'size_id',
     foreignKeyConstraintName: 'FK_product_variants_size',
   })
-  size!: Size;
+  size!: Size | null;
 
-  // Variant Code
-  @Column({ type: 'varchar', length: 50, unique: true })
+  // کد مشخصات محصول
+  @Column({
+    type: 'varchar',
+    length: 50,
+  })
   code!: string;
 
-  // Status
-  @Column({ name: 'is_active', type: 'boolean', default: true })
+  // وضعیت
+  @Column({
+    name: 'is_active',
+    type: 'boolean',
+    default: true,
+  })
   isActive!: boolean;
 
-  // Timestamps
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  // تاریخ ایجاد
+  @CreateDateColumn({
+    name: 'created_at',
+    type: 'timestamptz',
+  })
   createdAt!: Date;
 
-  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
+  // تاریخ آخرین تغییر
+  @UpdateDateColumn({
+    name: 'updated_at',
+    type: 'timestamptz',
+  })
   updatedAt!: Date;
 }

@@ -1,19 +1,14 @@
-import {
-  Injectable,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { randomInt } from 'crypto';
 
 import { Supplier } from './entities/supplier.entity';
 import { Shop } from '../shops/entities/shop.entity';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { AccessControlService } from 'src/common/access-control/access-control.service';
-import { generateSupplierCode } from '../../common/helpers/helpersFuntions';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
+import { generateSupplierCode } from '../../common/helpers/supplier.helper';
 
 @Injectable()
 export class SuppliersService {
@@ -112,5 +107,4 @@ export class SuppliersService {
 
     return await this.supplierRepository.save(supplier);
   }
-
 }

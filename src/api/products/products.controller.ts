@@ -1,34 +1,97 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+
 import { ProductsService } from './products.service';
+
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 
-@Controller('products')
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+
+import { Roles } from '../../common/decorator/roles.decorator';
+import { Permissions } from '../../common/decorator/permissions.decorator';
+
+import { SystemRole } from '../users/entities/user.entity';
+import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
+
+@Controller('shops/:shopId/products')
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Post()
-  create(@Body() createProductDto: CreateProductDto) {
-    return this.productsService.create(createProductDto);
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.create')
+  create(
+    @Body() dto: CreateProductDto,
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+  ) {
+    console.log('PRODUCT CREATE API CALLED');
+    return this.productsService.create(req.user.id, shopId, dto);
   }
 
   @Get()
-  findAll() {
-    return this.productsService.findAll();
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.read')
+  findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
+    return this.productsService.findAll(req.user.id, shopId);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.productsService.findOne(+id);
+  @Get(':productId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.read')
+  findOne(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+  ) {
+    return this.productsService.findOne(req.user.id, shopId, productId);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateProductDto: UpdateProductDto) {
-    return this.productsService.update(+id, updateProductDto);
+  // // ویرایش محصول
+  @Patch(':productId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.update')
+  update(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+    @Body() dto: UpdateProductDto,
+  ) {
+    return this.productsService.update(req.user.id, shopId, productId, dto);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.productsService.remove(+id);
+  @Patch(':productId/activate')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.active')
+  activate(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+  ) {
+    return this.productsService.activate(req.user.id, shopId, productId);
+  }
+
+  @Patch(':productId/deactivate')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.deactive')
+  deactivate(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+  ) {
+    return this.productsService.deactivate(req.user.id, shopId, productId);
   }
 }

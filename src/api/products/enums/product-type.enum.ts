@@ -1,4 +1,3 @@
-
 export enum ProductType {
   FABRIC = 'fabric',
   TRIM = 'trim',
