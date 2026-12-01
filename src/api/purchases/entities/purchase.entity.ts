@@ -7,6 +7,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Unique,
+  Check,
 } from 'typeorm';
 
 import { Shop } from '../../shops/entities/shop.entity';
@@ -21,6 +22,7 @@ export enum PurchaseStatus {
 
 @Entity('purchases')
 @Unique('uq_purchases_shop_purchase_number', ['shopId', 'purchaseNumber'])
+@Check('CHK_purchases_total_amount_non_negative', '"total_amount" >= 0')
 export class Purchase {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;

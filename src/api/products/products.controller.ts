@@ -24,6 +24,8 @@ import { Permissions } from '../../common/decorator/permissions.decorator';
 
 import { SystemRole } from '../users/entities/user.entity';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
+import { CreateFabricVariantDto } from './dto/create-fabric-variant.dto';
+import { CreateProductVariantDto } from './dto/create-product-variant.dto';
 
 @Controller('shops/:shopId/products')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -93,5 +95,51 @@ export class ProductsController {
     @Param('productId') productId: string,
   ) {
     return this.productsService.deactivate(req.user.id, shopId, productId);
+  }
+
+  // ایجاد مشخصات پارچه برای محصول
+  @Post(':productId/fabric-variants')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.update')
+  createFabricVariant(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+    @Body() dto: CreateFabricVariantDto,
+  ) {
+    return this.productsService.createFabricVariant(
+      req.user.id,
+      shopId,
+      productId,
+      dto,
+    );
+  }
+
+  @Post(':productId/clothing-variants')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.update')
+  createClothingVariants(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+    @Body() dto: CreateProductVariantDto,
+  ) {
+    return this.productsService.createClothingVariants(
+      req.user.id,
+      shopId,
+      productId,
+      dto,
+    );
+  }
+
+  @Get(':productId/variants')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('product.read')
+  findAllVariants(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+  ) {
+    return this.productsService.findAllVariants(req.user.id, shopId, productId);
   }
 }

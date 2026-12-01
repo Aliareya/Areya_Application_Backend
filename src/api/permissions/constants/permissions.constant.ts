@@ -116,6 +116,27 @@ export const SYSTEM_PERMISSIONS = [
     description: 'امکان حذف خرید',
   },
 
+  {
+    name: 'تکمیل خرید',
+    slug: 'purchases.complete',
+    description: 'امکان تکمیل خرید و افزودن اقلام آن به موجودی انبار',
+  },
+  {
+    name: 'لغو خرید',
+    slug: 'purchases.cancel',
+    description: 'امکان لغو خرید ثبت‌شده',
+  },
+  {
+    name: 'ثبت پرداخت خرید',
+    slug: 'purchases.payments.create',
+    description: 'امکان ثبت پرداخت برای خرید',
+  },
+  {
+    name: 'ویرایش پرداخت خرید',
+    slug: 'purchases.payments.update',
+    description: 'اجازه ویرایش پرداخت‌های خرید',
+  },
+
   // Sales
   {
     name: 'مشاهده فروش‌ها',

@@ -1,34 +1,62 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
-import { InventoryService } from './inventory.service';
-import { CreateInventoryDto } from './dto/create-inventory.dto';
-import { UpdateInventoryDto } from './dto/update-inventory.dto';
+import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
 
-@Controller('inventory')
+import { InventoryService } from './inventory.service';
+
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+
+import { Roles } from '../../common/decorator/roles.decorator';
+import { Permissions } from '../../common/decorator/permissions.decorator';
+
+import { SystemRole } from '../users/entities/user.entity';
+
+@Controller('shops/:shopId/inventory')
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
-  @Post()
-  create(@Body() createInventoryDto: CreateInventoryDto) {
-    return this.inventoryService.create(createInventoryDto);
-  }
-
+  // دریافت تمام موجودی‌های دکان
   @Get()
-  findAll() {
-    return this.inventoryService.findAll();
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('inventory.read')
+  getAll(@Req() req, @Param('shopId') shopId: string) {
+    return this.inventoryService.getAll(req.user.id, shopId);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.inventoryService.findOne(+id);
+  // دریافت جزئیات یک موجودی
+  @Get(':inventoryId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('inventory.readOne')
+  getOne(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('inventoryId') inventoryId: string,
+  ) {
+    return this.inventoryService.getOne(req.user.id, shopId, inventoryId);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateInventoryDto: UpdateInventoryDto) {
-    return this.inventoryService.update(+id, updateInventoryDto);
+  // تاریخچه تمام تراکنش‌های انبار
+  @Get('transactions')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('inventory.transaction.read')
+  getTransactions(@Req() req, @Param('shopId') shopId: string) {
+    return this.inventoryService.getTransactions(req.user.id, shopId);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.inventoryService.remove(+id);
+  // دریافت جزئیات یک تراکنش
+  @Get('transactions/:transactionId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('inventory.transaction.readOne')
+  getTransaction(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('transactionId') transactionId: string,
+  ) {
+    return this.inventoryService.getTransaction(
+      req.user.id,
+      shopId,
+      transactionId,
+    );
   }
 }

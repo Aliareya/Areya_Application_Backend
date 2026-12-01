@@ -14,6 +14,7 @@ import { Category } from '../../../api/categories/entities/category.entity';
 import { ProductType } from '../enums/product-type.enum';
 import { ProductVariant } from './product-variant.entity';
 import { Shop } from '../../../api/shops/entities/shop.entity';
+import { Unit } from '../../../api/units/entities/unit.entity';
 
 @Entity('products')
 @Unique('uq_products_shop_code', ['shopId', 'code'])
@@ -48,6 +49,24 @@ export class Product {
     foreignKeyConstraintName: 'FK_products_category',
   })
   category!: Category;
+
+  // واحد پایه محصول
+  @Column({
+    name: 'base_unit_id',
+    type: 'bigint',
+    nullable: true,
+  })
+  baseUnitId!: string | null;
+
+  @ManyToOne(() => Unit, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({
+    name: 'base_unit_id',
+    foreignKeyConstraintName: 'FK_products_base_unit',
+  })
+  baseUnit!: Unit | null;
 
   // نوع محصول
   @Column({

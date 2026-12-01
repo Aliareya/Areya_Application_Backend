@@ -1,34 +1,93 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+
 import { WarehousesService } from './warehouses.service';
+
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
+import { PermissionsGuard } from '../../common/guards/permissions.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Roles } from 'src/common/decorator/roles.decorator';
+import { SystemRole } from '../users/entities/user.entity';
+import { Permissions } from 'src/common/decorator/permissions.decorator';
 
-@Controller('warehouses')
+@Controller('shops/:shopId/warehouses')
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class WarehousesController {
   constructor(private readonly warehousesService: WarehousesService) {}
 
+  // ایجاد انبار
   @Post()
-  create(@Body() createWarehouseDto: CreateWarehouseDto) {
-    return this.warehousesService.create(createWarehouseDto);
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('warehouse.create')
+  create(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Body() dto: CreateWarehouseDto,
+  ) {
+    return this.warehousesService.create(req.user.id, shopId, dto);
   }
 
   @Get()
-  findAll() {
-    return this.warehousesService.findAll();
+  getAll(@Req() req, @Param('shopId') shopId: string) {
+    return this.warehousesService.getAll(req.user.id, shopId);
+  }
+  
+  // دریافت جزئیات یک انبار
+  @Get(':warehouseId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('warehouse.readOne')
+  getOne(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('warehouseId') warehouseId: string,
+  ) {
+    return this.warehousesService.getOne(req.user.id, shopId, warehouseId);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.warehousesService.findOne(+id);
+  // // ویرایش انبار
+    @Patch(':warehouseId')
+    @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+    @Permissions('warehouse.update')
+    update(
+      @Req() req,
+      @Param('shopId') shopId: string,
+      @Param('warehouseId') warehouseId: string,
+      @Body() dto: UpdateWarehouseDto,
+    ) {
+      return this.warehousesService.update(req.user.id, shopId, warehouseId, dto);
+    }
+
+  // // فعال‌سازی انبار
+  @Patch(':warehouseId/activate')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('warehouse.activate')
+  activate(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('warehouseId') warehouseId: string,
+  ) {
+    return this.warehousesService.activate(req.user.id, shopId, warehouseId);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateWarehouseDto: UpdateWarehouseDto) {
-    return this.warehousesService.update(+id, updateWarehouseDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.warehousesService.remove(+id);
+  // // غیرفعال‌سازی انبار
+  @Patch(':warehouseId/deactivate')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('warehouse.deactivate')
+  deactivate(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('warehouseId') warehouseId: string,
+  ) {
+    return this.warehousesService.deactivate(req.user.id, shopId, warehouseId);
   }
 }

@@ -23,6 +23,16 @@ export class CreateProductDto {
   })
   categoryId!: string;
 
+  // واحد پایه؛ فقط برای خرج‌کار الزامی است
+  @IsOptional()
+  @IsString({
+    message: 'شناسه واحد اندازه‌گیری باید به‌صورت متن ارسال شود.',
+  })
+  @Matches(/^[1-9]\d*$/, {
+    message: 'شناسه واحد اندازه‌گیری معتبر نیست.',
+  })
+  baseUnitId?: string;
+
   @IsString({
     message: 'نام محصول باید به‌صورت متن وارد شود.',
   })

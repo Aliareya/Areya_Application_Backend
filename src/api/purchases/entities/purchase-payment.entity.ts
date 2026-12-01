@@ -6,6 +6,7 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
+  Check,
 } from 'typeorm';
 
 import { Purchase } from './purchase.entity';
@@ -18,6 +19,7 @@ export enum PurchasePaymentMethod {
 }
 
 @Entity('purchase_payments')
+@Check('CHK_purchase_payments_amount_positive', '"amount" > 0')
 export class PurchasePayment {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;

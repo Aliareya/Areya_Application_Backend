@@ -55,7 +55,7 @@ export class InventoryTransaction {
   warehouse!: Warehouse;
 
   // Product
-  @Column({ type: 'uuid', name: 'product_id' })
+  @Column({ type: 'bigint', name: 'product_id' })
   productId!: string;
 
   @ManyToOne(() => Product, { nullable: false, onDelete: 'RESTRICT' })
@@ -66,7 +66,7 @@ export class InventoryTransaction {
   product!: Product;
 
   // Product Variant
-  @Column({ type: 'uuid', name: 'variant_id', nullable: true })
+  @Column({ type: 'bigint', name: 'variant_id', nullable: true })
   variantId!: string | null;
 
   @ManyToOne(() => ProductVariant, {

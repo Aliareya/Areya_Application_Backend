@@ -1,14 +1,19 @@
+
 import {
   ExceptionFilter,
   Catch,
   ArgumentsHost,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
+
 import { Request, Response } from 'express';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
 
@@ -35,6 +40,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = errorResponse.message ?? 'Request failed';
         errors = errorResponse.errors ?? [];
       }
+    }
+
+    // ثبت جزئیات خطا در Terminal
+    if (exception instanceof Error) {
+      this.logger.error(
+        `${request.method} ${request.url} - ${exception.message}`,
+        exception.stack,
+      );
+    } else {
+      this.logger.error(
+        `${request.method} ${request.url} - ${String(exception)}`,
+      );
     }
 
     response.status(statusCode).json({

@@ -1,4 +1,3 @@
-
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -15,18 +14,13 @@ import { Shop } from '../../shops/entities/shop.entity';
 import { Warehouse } from '../../warehouses/entities/warehouse.entity';
 import { Product } from '../../products/entities/product.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
+import { Unit } from '../../../api/units/entities/unit.entity';
 
 @Entity('inventories')
-
-@Index(
-  'UQ_inventory_fabric_stock',
-  ['shopId', 'warehouseId', 'productId'],
-  {
-    unique: true,
-    where: '"variant_id" IS NULL',
-  },
-)
-
+@Index('UQ_inventory_fabric_stock', ['shopId', 'warehouseId', 'productId'], {
+  unique: true,
+  where: '"variant_id" IS NULL',
+})
 @Index(
   'UQ_inventory_variant_stock',
   ['shopId', 'warehouseId', 'productId', 'variantId'],
@@ -35,9 +29,7 @@ import { ProductVariant } from '../../products/entities/product-variant.entity';
     where: '"variant_id" IS NOT NULL',
   },
 )
-
 @Check('CHK_inventory_quantity_non_negative', '"quantity" >= 0')
-
 export class Inventory {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id!: string;
@@ -65,7 +57,7 @@ export class Inventory {
   warehouse!: Warehouse;
 
   // Product
-  @Column({ type: 'uuid', name: 'product_id' })
+  @Column({ type: 'bigint', name: 'product_id' })
   productId!: string;
 
   @ManyToOne(() => Product, { nullable: false, onDelete: 'RESTRICT' })
@@ -76,7 +68,7 @@ export class Inventory {
   product!: Product;
 
   // Product Variant (Color + Size)
-  @Column({ type: 'uuid', name: 'variant_id', nullable: true })
+  @Column({ type: 'bigint', name: 'variant_id', nullable: true })
   variantId!: string | null;
 
   @ManyToOne(() => ProductVariant, {
@@ -88,6 +80,20 @@ export class Inventory {
     foreignKeyConstraintName: 'FK_inventory_product_variant',
   })
   variant!: ProductVariant | null;
+
+  // Unit
+  @Column({ type: 'bigint', name: 'unit_id' })
+  unitId!: string;
+
+  @ManyToOne(() => Unit, {
+    nullable: false,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({
+    name: 'unit_id',
+    foreignKeyConstraintName: 'FK_inventory_unit',
+  })
+  unit!: Unit;
 
   // Current Stock Quantity
   @Column({

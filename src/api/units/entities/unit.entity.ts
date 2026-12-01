@@ -1,9 +1,12 @@
+
 import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Unique,
+  Check,
 } from 'typeorm';
 
 export enum UnitCategory {
@@ -13,33 +16,36 @@ export enum UnitCategory {
 }
 
 @Entity('units')
+@Unique('UQ_units_category_symbol', ['category', 'symbol'])
+@Check(
+  'CHK_units_conversion_factor_positive',
+  '"conversion_factor" > 0',
+)
 export class Unit {
-  // Primary Key
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;
 
-  // Unit Name
-  @Column({
-    type: 'varchar',
-    length: 50,
-  })
+  @Column({ type: 'varchar', length: 50 })
   name!: string;
 
-  // Unit Symbol
-  @Column({
-    type: 'varchar',
-    length: 20,
-  })
+  @Column({ type: 'varchar', length: 20 })
   symbol!: string;
 
-  // Unit Category
   @Column({
     type: 'enum',
     enum: UnitCategory,
   })
   category!: UnitCategory;
 
-  // Unit Status
+  @Column({
+    name: 'conversion_factor',
+    type: 'numeric',
+    precision: 18,
+    scale: 8,
+    default: 1,
+  })
+  conversionFactor!: string;
+
   @Column({
     name: 'is_active',
     type: 'boolean',
@@ -47,7 +53,6 @@ export class Unit {
   })
   isActive!: boolean;
 
-  // Timestamps
   @CreateDateColumn({
     name: 'created_at',
     type: 'timestamptz',

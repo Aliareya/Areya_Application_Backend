@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import {
+  Repository,
+  DataSource,
+  EntityManager,
+  QueryFailedError,
+} from 'typeorm';
 
 import { Product } from './entities/product.entity';
 import { Category } from '../categories/entities/category.entity';
@@ -18,8 +23,15 @@ import { AccessControlService } from '../../common/access-control/access-control
 import { CreateProductDto } from './dto/create-product.dto';
 
 import { generateProductCode } from 'src/common/helpers/product.helper';
-import { validateIds } from 'src/common/helpers/common.helper';
+import { validateIds } from '../../common/helpers/common.helper';
 import { UpdateProductDto } from './dto/update-product.dto';
+import { Unit, UnitCategory } from '../units/entities/unit.entity';
+import { randomBytes } from 'node:crypto';
+import { ProductVariant } from './entities/product-variant.entity';
+import { Color } from '../colors/entities/color.entity';
+import { CreateFabricVariantDto } from './dto/create-fabric-variant.dto';
+import { Size } from '../sizes/entities/size.entity';
+import { CreateProductVariantDto } from './dto/create-product-variant.dto';
 
 @Injectable()
 export class ProductsService {
@@ -41,6 +53,7 @@ export class ProductsService {
       userId,
       shopId,
       categoryId: dto.categoryId,
+      ...(dto.baseUnitId ? { baseUnitId: dto.baseUnitId } : {}),
     });
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
@@ -58,7 +71,9 @@ export class ProductsService {
     return this.dataSource.transaction(async (manager) => {
       const categoryRepository = manager.getRepository(Category);
       const productRepository = manager.getRepository(Product);
+      const unitRepository = manager.getRepository(Unit);
 
+      // بررسی دسته‌بندی
       const category = await categoryRepository.findOne({
         where: {
           id: dto.categoryId,
@@ -74,6 +89,78 @@ export class ProductsService {
         );
       }
 
+      // تعیین واحد پایه بر اساس نوع محصول
+      let baseUnit: Unit | null = null;
+
+      if (dto.productType === ProductType.FABRIC) {
+        // واحد پایه پارچه همیشه یارد است
+        baseUnit = await unitRepository.findOne({
+          where: {
+            category: UnitCategory.FABRIC,
+            symbol: 'yard',
+            isActive: true,
+          },
+        });
+
+        if (!baseUnit) {
+          throw new BadRequestException(
+            'واحد پایه یارد در سیستم موجود یا فعال نیست.',
+          );
+        }
+
+        if (dto.baseUnitId && dto.baseUnitId !== baseUnit.id) {
+          throw new BadRequestException('واحد پایه پارچه باید یارد باشد.');
+        }
+      } else if (dto.productType === ProductType.TRIM) {
+        // واحد پایه خرج‌کار باید توسط کاربر انتخاب شود
+        if (!dto.baseUnitId) {
+          throw new BadRequestException(
+            'انتخاب واحد اندازه‌گیری برای خرج‌کار الزامی است.',
+          );
+        }
+
+        baseUnit = await unitRepository.findOne({
+          where: {
+            id: dto.baseUnitId,
+            category: UnitCategory.TRIM,
+            isActive: true,
+          },
+        });
+
+        if (!baseUnit) {
+          throw new BadRequestException(
+            'واحد اندازه‌گیری انتخاب‌شده برای خرج‌کار معتبر یا فعال نیست.',
+          );
+        }
+      } else if (dto.productType === ProductType.FINISHED_CLOTHING) {
+        // واحد پایه لباس آماده همیشه عدد است
+        baseUnit = await unitRepository.findOne({
+          where: {
+            category: UnitCategory.MEASUREMENT,
+            symbol: 'pcs',
+            isActive: true,
+          },
+        });
+
+        if (!baseUnit) {
+          throw new BadRequestException(
+            'واحد پایه عدد برای لباس آماده در سیستم موجود یا فعال نیست.',
+          );
+        }
+
+        if (dto.baseUnitId && dto.baseUnitId !== baseUnit.id) {
+          throw new BadRequestException('واحد پایه لباس آماده باید عدد باشد.');
+        }
+      } else if (dto.productType === ProductType.ESSENTIAL) {
+        // برای اقلام ضروری فعلاً واحد پایه تعیین نمی‌شود
+        if (dto.baseUnitId) {
+          throw new BadRequestException(
+            'برای این نوع محصول انتخاب واحد پایه مجاز نیست.',
+          );
+        }
+      }
+
+      // بررسی تکراری نبودن نام محصول در همین دکان
       const existingProduct = await productRepository
         .createQueryBuilder('product')
         .where('product.shopId = :shopId', { shopId })
@@ -88,6 +175,7 @@ export class ProductsService {
         );
       }
 
+      // تولید کد محصول
       let productCode: string | null = null;
 
       for (let attempt = 0; attempt < 10; attempt++) {
@@ -115,19 +203,19 @@ export class ProductsService {
         );
       }
 
+      // ساخت محصول
       const product = productRepository.create({
         shopId,
         categoryId: category.id,
         productType: dto.productType,
+        baseUnitId: baseUnit?.id ?? null,
         name: normalizedName,
         description: dto.description?.trim() || null,
         code: productCode,
         isActive: true,
       });
 
-      const savedProduct = await productRepository.save(product);
-
-      return savedProduct;
+      return productRepository.save(product);
     });
   }
 
@@ -146,18 +234,29 @@ export class ProductsService {
       },
       relations: {
         category: true,
+        baseUnit: true,
       },
       select: {
         id: true,
+        shopId: true,
+        categoryId: true,
+        baseUnitId: true,
         productType: true,
         name: true,
         code: true,
         description: true,
         isActive: true,
         createdAt: true,
+        updatedAt: true,
         category: {
           id: true,
           name: true,
+        },
+        baseUnit: {
+          id: true,
+          name: true,
+          symbol: true,
+          category: true,
         },
       },
       order: {
@@ -189,19 +288,29 @@ export class ProductsService {
       },
       relations: {
         category: true,
+        baseUnit: true,
       },
       select: {
         id: true,
         shopId: true,
+        categoryId: true,
+        baseUnitId: true,
         productType: true,
         name: true,
         code: true,
         description: true,
         isActive: true,
         createdAt: true,
+        updatedAt: true,
         category: {
           id: true,
           name: true,
+        },
+        baseUnit: {
+          id: true,
+          name: true,
+          symbol: true,
+          category: true,
         },
       },
     });
@@ -223,9 +332,7 @@ export class ProductsService {
       userId,
       shopId,
       productId,
-      ...(dto.categoryId !== undefined && {
-        categoryId: dto.categoryId,
-      }),
+      ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
     });
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
@@ -252,6 +359,14 @@ export class ProductsService {
         throw new NotFoundException('محصول مورد نظر یافت نشد.');
       }
 
+      // جلوگیری از تغییر وضعیت از این مسیر
+      if ('isActive' in dto) {
+        throw new BadRequestException(
+          'تغییر وضعیت محصول از این مسیر امکان‌پذیر نیست.',
+        );
+      }
+
+      // ویرایش نام محصول
       if (dto.name !== undefined) {
         const normalizedName = dto.name.trim();
 
@@ -277,10 +392,12 @@ export class ProductsService {
         product.name = normalizedName;
       }
 
+      // ویرایش توضیحات
       if (dto.description !== undefined) {
         product.description = dto.description.trim() || null;
       }
 
+      // ویرایش دسته‌بندی
       if (dto.categoryId !== undefined) {
         const category = await categoryRepository.findOne({
           where: {
@@ -300,15 +417,7 @@ export class ProductsService {
         product.categoryId = category.id;
       }
 
-      if ('isActive' in dto) {
-        throw new BadRequestException(
-          'تغییر وضعیت محصول از این مسیر امکان‌پذیر نیست. .',
-        );
-      }
-
-      const updatedProduct = await productRepository.save(product);
-
-      return updatedProduct;
+      return productRepository.save(product);
     });
   }
 
@@ -377,4 +486,383 @@ export class ProductsService {
       message: 'محصول موفقانه غیرفعال شد.',
     };
   }
+
+  // product variants service will handle the variants, so we don't need to handle them here
+
+  async createFabricVariant(
+    userId: string,
+    shopId: string,
+    productId: string,
+    dto: CreateFabricVariantDto,
+  ) {
+    validateIds({
+      userId,
+      shopId,
+      productId,
+      ...(dto.colorId ? { colorId: dto.colorId } : {}),
+    });
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    const fabricType = dto.fabricType.trim();
+
+    if (!fabricType) {
+      throw new BadRequestException('نوع پارچه الزامی است.');
+    }
+
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const productRepository = manager.getRepository(Product);
+        const variantRepository = manager.getRepository(ProductVariant);
+        const colorRepository = manager.getRepository(Color);
+
+        // بررسی محصول
+        const product = await productRepository.findOne({
+          where: {
+            id: productId,
+            shopId,
+            isActive: true,
+          },
+        });
+
+        if (!product) {
+          throw new NotFoundException('محصول مورد نظر پیدا نشد.');
+        }
+
+        if (product.productType !== ProductType.FABRIC) {
+          throw new BadRequestException(
+            'ایجاد مشخصات پارچه فقط برای محصولات پارچه مجاز است.',
+          );
+        }
+
+        if (dto.colorId) {
+          const color = await colorRepository.findOne({
+            where: {
+              id: dto.colorId,
+              isActive: true,
+            },
+          });
+
+          if (!color) {
+            throw new NotFoundException(
+              'رنگ انتخاب‌شده پیدا نشد یا غیرفعال است.',
+            );
+          }
+        }
+
+        const existingVariant = await variantRepository
+          .createQueryBuilder('variant')
+          .where('variant.productId = :productId', { productId })
+          .andWhere(
+            'LOWER(BTRIM(variant.fabricType)) = LOWER(BTRIM(:fabricType))',
+            { fabricType },
+          )
+          .andWhere('variant.colorId IS NOT DISTINCT FROM :colorId', {
+            colorId: dto.colorId ?? null,
+          })
+          .andWhere('variant.widthCm IS NOT DISTINCT FROM :widthCm', {
+            widthCm: dto.widthCm !== undefined ? String(dto.widthCm) : null,
+          })
+          .andWhere('variant.sizeId IS NULL')
+          .getOne();
+
+        if (existingVariant) {
+          throw new ConflictException(
+            'این مشخصات پارچه قبلاً برای این محصول ثبت شده است.',
+          );
+        }
+
+        let code = '';
+        let isUnique = false;
+
+        for (let attempt = 0; attempt < 10; attempt++) {
+          code = `VAR-${randomBytes(6).toString('hex').toUpperCase()}`;
+
+          const codeExists = await variantRepository.exists({
+            where: { code },
+          });
+
+          if (!codeExists) {
+            isUnique = true;
+            break;
+          }
+        }
+
+        if (!isUnique) {
+          throw new ConflictException(
+            'تولید کد یکتا برای مشخصات محصول موفق نشد.',
+          );
+        }
+
+        const variant = variantRepository.create({
+          productId,
+          fabricType,
+          colorId: dto.colorId ?? null,
+          widthCm: dto.widthCm !== undefined ? String(dto.widthCm) : null,
+          sizeId: null,
+          code,
+          isActive: true,
+        });
+
+        return await variantRepository.save(variant);
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error as any).driverError?.code === '23505'
+      ) {
+        throw new ConflictException('این مشخصات قبلاً ثبت شده است.');
+      }
+
+      throw error;
+    }
+  }
+
+  async createClothingVariants(
+    userId: string,
+    shopId: string,
+    productId: string,
+    dto: CreateProductVariantDto,
+  ) {
+    validateIds({
+      userId,
+      shopId,
+      productId,
+      colorId: dto.colorId,
+    });
+
+    for (const sizeId of dto.sizeIds) {
+      validateIds({ sizeId });
+    }
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const productRepository = manager.getRepository(Product);
+        const variantRepository = manager.getRepository(ProductVariant);
+        const colorRepository = manager.getRepository(Color);
+        const sizeRepository = manager.getRepository(Size);
+
+        // بررسی محصول
+        const product = await productRepository.findOne({
+          where: {
+            id: productId,
+            shopId,
+            isActive: true,
+          },
+        });
+
+        if (!product) {
+          throw new NotFoundException('محصول مورد نظر پیدا نشد.');
+        }
+
+        // فقط لباس آماده اجازه داشتن این نوع Variant را دارد
+        if (product.productType !== ProductType.FINISHED_CLOTHING) {
+          throw new BadRequestException(
+            'ایجاد مشخصات رنگ و سایز فقط برای لباس‌های آماده مجاز است.',
+          );
+        }
+
+        // بررسی رنگ
+        const color = await colorRepository.findOne({
+          where: {
+            id: dto.colorId,
+            isActive: true,
+          },
+        });
+
+        if (!color) {
+          throw new NotFoundException(
+            'رنگ انتخاب‌شده پیدا نشد یا غیرفعال است.',
+          );
+        }
+
+        // بررسی فعال‌بودن تمام سایزهای ارسال‌شده
+        const sizes = await sizeRepository
+          .createQueryBuilder('size')
+          .where('size.id IN (:...sizeIds)', {
+            sizeIds: dto.sizeIds,
+          })
+          .andWhere('size.isActive = :isActive', {
+            isActive: true,
+          })
+          .getMany();
+
+        if (sizes.length !== dto.sizeIds.length) {
+          throw new NotFoundException(
+            'یکی از سایزهای انتخاب‌شده پیدا نشد یا غیرفعال است.',
+          );
+        }
+
+        // پیدا کردن ترکیب‌هایی که قبلاً ثبت شده‌اند
+        const existingVariants = await variantRepository
+          .createQueryBuilder('variant')
+          .select('variant.sizeId', 'sizeId')
+          .where('variant.productId = :productId', {
+            productId,
+          })
+          .andWhere('variant.colorId = :colorId', {
+            colorId: dto.colorId,
+          })
+          .andWhere('variant.sizeId IN (:...sizeIds)', {
+            sizeIds: dto.sizeIds,
+          })
+          .andWhere('variant.fabricType IS NULL')
+          .getRawMany<{ sizeId: string }>();
+
+        const existingSizeIds = new Set(
+          existingVariants.map((variant) => variant.sizeId),
+        );
+
+        // فقط سایزهایی که قبلاً ثبت نشده‌اند
+        const newSizeIds = dto.sizeIds.filter(
+          (sizeId) => !existingSizeIds.has(sizeId),
+        );
+
+        // اگر همه ترکیب‌ها قبلاً ثبت شده باشند
+        if (newSizeIds.length === 0) {
+          return {
+            message: 'تمام ترکیب‌های انتخاب‌شده قبلاً ثبت شده‌اند.',
+            createdCount: 0,
+            skippedCount: dto.sizeIds.length,
+            createdVariants: [],
+          };
+        }
+
+        const newVariants: ProductVariant[] = [];
+
+        // تولید کد و ساخت Variant برای هر سایز جدید
+        for (const sizeId of newSizeIds) {
+          let code = '';
+          let isUnique = false;
+
+          for (let attempt = 0; attempt < 10; attempt++) {
+            code = `VAR-${randomBytes(6).toString('hex').toUpperCase()}`;
+
+            const codeExists = await variantRepository.exists({
+              where: { code },
+            });
+
+            if (!codeExists) {
+              isUnique = true;
+              break;
+            }
+          }
+
+          if (!isUnique) {
+            throw new ConflictException(
+              'تولید کد یکتا برای مشخصات محصول موفق نشد.',
+            );
+          }
+
+          const variant = variantRepository.create({
+            productId,
+            fabricType: null,
+            colorId: dto.colorId,
+            widthCm: null,
+            sizeId,
+            code,
+            isActive: true,
+          });
+
+          newVariants.push(variant);
+        }
+
+        // ذخیره تمام Variantهای جدید
+        const savedVariants = await variantRepository.save(newVariants);
+
+        return {
+          message: 'مشخصات لباس با موفقیت ثبت شد.',
+          createdCount: savedVariants.length,
+          skippedCount: existingSizeIds.size,
+          createdVariants: savedVariants,
+        };
+      });
+    } catch (error) {
+      if (
+        error instanceof QueryFailedError &&
+        (error as any).driverError?.code === '23505'
+      ) {
+        throw new ConflictException(
+          'یکی از ترکیب‌های رنگ و سایز قبلاً ثبت شده است.',
+        );
+      }
+
+      throw error;
+    }
+  }
+
+  async findAllVariants(userId: string, shopId: string, productId: string) {
+    validateIds({
+      userId,
+      shopId,
+      productId,
+    });
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    const product = await this.productRepository.findOne({
+      where: {
+        id: productId,
+        shopId,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('محصول مورد نظر پیدا نشد.');
+    }
+
+    const variantRepository = this.dataSource.getRepository(ProductVariant);
+
+    const variants = await variantRepository.find({
+      where: {
+        productId,
+      },
+      relations: {
+        color: true,
+        size: true,
+      },
+      order: {
+        id: 'ASC',
+      },
+    });
+
+    return {
+      productId,
+      count: variants.length,
+      variants: variants.map((variant) => ({
+        id: variant.id,
+        productId: variant.productId,
+
+        fabricType: variant.fabricType,
+
+        colorId: variant.colorId,
+        color: variant.color
+          ? {
+              id: variant.color.id,
+              name: variant.color.name,
+              code: variant.color.code,
+            }
+          : null,
+
+        widthCm: variant.widthCm,
+
+        sizeId: variant.sizeId,
+        size: variant.size
+          ? {
+              id: variant.size.id,
+              name: variant.size.name,
+              sortOrder: variant.size.sortOrder,
+            }
+          : null,
+
+        code: variant.code,
+        isActive: variant.isActive,
+        createdAt: variant.createdAt,
+        updatedAt: variant.updatedAt,
+      })),
+    };
+  }
+  
 }
