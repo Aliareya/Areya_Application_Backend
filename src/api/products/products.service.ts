@@ -22,7 +22,7 @@ import { AccessControlService } from '../../common/access-control/access-control
 
 import { CreateProductDto } from './dto/create-product.dto';
 
-import { generateProductCode } from 'src/common/helpers/product.helper';
+import { generateProductCode } from '../../common/helpers/product.helper';
 import { validateIds } from '../../common/helpers/common.helper';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { Unit, UnitCategory } from '../units/entities/unit.entity';
