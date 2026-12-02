@@ -1,4 +1,3 @@
-
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -16,18 +15,51 @@ import { Product } from '../../products/entities/product.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
 import { Unit } from '../../units/entities/unit.entity';
 
-import { InventoryReferenceType, InventoryTransactionType } from '../enums/inventory.enum';
+import {
+  InventoryReferenceType,
+  InventoryTransactionType,
+} from '../enums/inventory.enum';
 
 @Entity('inventory_transactions')
-
 @Index('IDX_inventory_transactions_shop', ['shopId'])
 @Index('IDX_inventory_transactions_warehouse', ['warehouseId'])
 @Index('IDX_inventory_transactions_product', ['productId'])
 @Index('IDX_inventory_transactions_reference', ['referenceType', 'referenceId'])
 @Index('IDX_inventory_transactions_created_at', ['createdAt'])
-
+@Index(
+  'UQ_inventory_purchase_without_variant',
+  ['shopId', 'warehouseId', 'referenceType', 'referenceId', 'productId'],
+  {
+    unique: true,
+    where: `
+      "reference_type" = 'purchase'
+      AND "transaction_type" = 'in'
+      AND "reference_id" IS NOT NULL
+      AND "variant_id" IS NULL
+    `,
+  },
+)
+@Index(
+  'UQ_inventory_purchase_with_variant',
+  [
+    'shopId',
+    'warehouseId',
+    'referenceType',
+    'referenceId',
+    'productId',
+    'variantId',
+  ],
+  {
+    unique: true,
+    where: `
+      "reference_type" = 'purchase'
+      AND "transaction_type" = 'in'
+      AND "reference_id" IS NOT NULL
+      AND "variant_id" IS NOT NULL
+    `,
+  },
+)
 @Check('CHK_inventory_transaction_quantity_positive', '"quantity" > 0')
-
 export class InventoryTransaction {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id!: string;

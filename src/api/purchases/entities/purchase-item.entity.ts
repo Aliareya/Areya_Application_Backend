@@ -7,6 +7,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Check,
+  Index,
 } from 'typeorm';
 
 import { Purchase } from './purchase.entity';
@@ -14,6 +15,22 @@ import { Product } from '../../products/entities/product.entity';
 import { Unit } from '../../units/entities/unit.entity';
 import { ProductVariant } from '../../../api/products/entities/product-variant.entity';
 
+@Index(
+  'UQ_purchase_items_product_without_variant',
+  ['purchaseId', 'productId'],
+  {
+    unique: true,
+    where: '"variant_id" IS NULL',
+  },
+)
+@Index(
+  'UQ_purchase_items_product_with_variant',
+  ['purchaseId', 'productId', 'variantId'],
+  {
+    unique: true,
+    where: '"variant_id" IS NOT NULL',
+  },
+)
 @Entity('purchase_items')
 @Check('CHK_purchase_items_quantity_positive', '"quantity" > 0')
 @Check('CHK_purchase_items_unit_price_non_negative', '"unit_price" >= 0')
@@ -91,21 +108,21 @@ export class PurchaseItem {
   totalPrice!: string;
 
   @Column({
-  name: 'variant_id',
-  type: 'bigint',
-  nullable: true,
-})
-variantId!: string | null;
+    name: 'variant_id',
+    type: 'bigint',
+    nullable: true,
+  })
+  variantId!: string | null;
 
-@ManyToOne(() => ProductVariant, {
-  nullable: true,
-  onDelete: 'RESTRICT',
-})
-@JoinColumn({
-  name: 'variant_id',
-  foreignKeyConstraintName: 'FK_purchase_items_variant',
-})
-variant!: ProductVariant | null;
+  @ManyToOne(() => ProductVariant, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({
+    name: 'variant_id',
+    foreignKeyConstraintName: 'FK_purchase_items_variant',
+  })
+  variant!: ProductVariant | null;
 
   // توضیحات
   @Column({ type: 'text', nullable: true })

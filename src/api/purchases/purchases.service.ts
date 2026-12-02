@@ -52,7 +52,6 @@ export class PurchasesService {
     shopId: string,
     createPurchaseDto: CreatePurchaseDto,
   ) {
-    // 1. بررسی دسترسی کاربر به دکان
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
     const {
@@ -64,6 +63,8 @@ export class PurchasesService {
       items,
       initialPayment,
     } = createPurchaseDto;
+
+    this.validateUniquePurchaseItems(items);
 
     return this.dataSource.transaction(async (manager) => {
       const warehouseRepository = manager.getRepository(Warehouse);
@@ -386,6 +387,34 @@ export class PurchasesService {
     const random = randomBytes(4).toString('hex').toUpperCase();
 
     return `PUR-${date}-${random}`;
+  }
+
+  private validateUniquePurchaseItems(
+    items: {
+      productId: string;
+      variantId?: string | null;
+    }[],
+  ): void {
+    const seenItems = new Set<string>();
+
+    for (const item of items) {
+      const variantId = item.variantId ?? null;
+
+      const uniqueKey =
+        variantId === null
+          ? `${item.productId}:null`
+          : `${item.productId}:${variantId}`;
+
+      if (seenItems.has(uniqueKey)) {
+        throw new BadRequestException(
+          variantId === null
+            ? 'یک محصول نمی‌تواند در یک فاکتور خرید بیش از یک‌بار ثبت شود.'
+            : 'یک تنوع از محصول نمی‌تواند در یک فاکتور خرید بیش از یک‌بار ثبت شود.',
+        );
+      }
+
+      seenItems.add(uniqueKey);
+    }
   }
 
   private toScaledInteger(value: string, scale: number): bigint {
@@ -838,6 +867,8 @@ export class PurchasesService {
       if (itemsToProcess.length === 0) {
         throw new BadRequestException('خرید باید حداقل یک قلم داشته باشد.');
       }
+
+      this.validateUniquePurchaseItems(itemsToProcess);
 
       // 8. بررسی اقلام و محاسبه مجموع خرید
       let totalAmountInCents = 0n;

@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
@@ -368,6 +369,44 @@ export class InventoryService {
 
     if (!product) {
       throw new NotFoundException('محصول مورد نظر پیدا نشد یا غیرفعال است.');
+    }
+
+    // جلوگیری از ثبت دوباره تراکنش ورود برای یک قلم خرید
+    if (referenceType === InventoryReferenceType.PURCHASE) {
+      const duplicateQuery = transactionRepository
+        .createQueryBuilder('transaction')
+        .where('transaction.shopId = :shopId', { shopId })
+        .andWhere('transaction.warehouseId = :warehouseId', {
+          warehouseId,
+        })
+        .andWhere('transaction.productId = :productId', {
+          productId,
+        })
+        .andWhere('transaction.referenceType = :referenceType', {
+          referenceType,
+        })
+        .andWhere('transaction.referenceId = :referenceId', {
+          referenceId,
+        })
+        .andWhere('transaction.transactionType = :transactionType', {
+          transactionType: InventoryTransactionType.IN,
+        });
+
+      if (variantId) {
+        duplicateQuery.andWhere('transaction.variantId = :variantId', {
+          variantId,
+        });
+      } else {
+        duplicateQuery.andWhere('transaction.variantId IS NULL');
+      }
+
+      const duplicateTransaction = await duplicateQuery.getOne();
+
+      if (duplicateTransaction) {
+        throw new ConflictException(
+          'موجودی این قلم از فاکتور خرید قبلاً ثبت شده است.',
+        );
+      }
     }
 
     // اقلام ضروری موجودی ندارند
