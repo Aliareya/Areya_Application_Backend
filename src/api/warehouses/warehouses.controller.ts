@@ -16,9 +16,9 @@ import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { Roles } from 'src/common/decorator/roles.decorator';
+import { Roles } from '../../common/decorator/roles.decorator';
 import { SystemRole } from '../users/entities/user.entity';
-import { Permissions } from 'src/common/decorator/permissions.decorator';
+import { Permissions } from '../../common/decorator/permissions.decorator';
 
 @Controller('shops/:shopId/warehouses')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)

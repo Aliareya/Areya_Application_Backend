@@ -14,7 +14,7 @@ import { AccessControlService } from '../../common/access-control/access-control
 import { WarehouseType } from './enums/warehouse-type.enum';
 import { validateIds } from '../../common/helpers/common.helper';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto';
-import { generateWarehouseCode } from 'src/common/helpers/warehouse.helper';
+import { generateWarehouseCode } from '../../common/helpers/warehouse.helper';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 
 @Injectable()
