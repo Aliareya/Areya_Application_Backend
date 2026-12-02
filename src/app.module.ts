@@ -23,6 +23,7 @@ import { ColorsModule } from './api/colors/colors.module';
 import { SizesModule } from './api/sizes/sizes.module';
 import { InventoryModule } from './api/inventory/inventory.module';
 import { CategoriesModule } from './api/categories/categories.module';
+import { ProductionModule } from './api/production/production.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { CategoriesModule } from './api/categories/categories.module';
     SizesModule,
     InventoryModule,
     CategoriesModule,
+    ProductionModule,
   ],
   controllers: [AppController],
   providers: [AppService],

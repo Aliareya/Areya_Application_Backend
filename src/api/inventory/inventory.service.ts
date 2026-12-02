@@ -42,6 +42,19 @@ export interface AddStockParams {
   notes?: string | null;
 }
 
+export interface RemoveStockParams {
+  shopId: string;
+  warehouseId: string;
+  productId: string;
+  variantId?: string | null;
+  unitId: string;
+  quantity: string;
+  referenceType: InventoryReferenceType;
+  referenceId: string;
+  createdBy: string;
+  notes?: string | null;
+}
+
 @Injectable()
 export class InventoryService {
   constructor(
@@ -632,6 +645,342 @@ export class InventoryService {
       variantId: variantId ?? null,
       unitId: baseUnit.id,
       transactionType: InventoryTransactionType.IN,
+      quantity: convertedQuantity,
+      referenceType,
+      referenceId,
+      notes: notes?.trim() || null,
+      createdBy,
+    });
+
+    const savedTransaction = await transactionRepository.save(newTransaction);
+
+    return {
+      inventory: savedInventory,
+      transaction: savedTransaction,
+
+      enteredQuantity: quantity,
+
+      enteredUnit: {
+        id: enteredUnit.id,
+        name: enteredUnit.name,
+        symbol: enteredUnit.symbol,
+      },
+
+      convertedQuantity,
+
+      baseUnit: {
+        id: baseUnit.id,
+        name: baseUnit.name,
+        symbol: baseUnit.symbol,
+      },
+    };
+  }
+
+  // =========================================
+  // کاهش موجودی
+  // =========================================
+
+  async removeStock(manager: EntityManager, params: RemoveStockParams) {
+    const {
+      shopId,
+      warehouseId,
+      productId,
+      variantId,
+      unitId,
+      quantity,
+      referenceType,
+      referenceId,
+      createdBy,
+      notes,
+    } = params;
+
+    // بررسی شناسه‌ها
+    this.validateIds(
+      shopId,
+      warehouseId,
+      productId,
+      unitId,
+      referenceId,
+      createdBy,
+      ...(variantId ? [variantId] : []),
+    );
+
+    // بررسی مقدار
+    if (!/^\d+(\.\d{1,3})?$/.test(quantity)) {
+      throw new BadRequestException(
+        'مقدار خروج باید بیشتر از صفر و حداکثر دارای سه رقم اعشار باشد.',
+      );
+    }
+
+    const enteredQuantity = this.toScaledInteger(quantity, 3);
+
+    if (enteredQuantity <= 0n) {
+      throw new BadRequestException('مقدار خروج باید بیشتر از صفر باشد.');
+    }
+
+    // بررسی نوع مرجع
+    if (!Object.values(InventoryReferenceType).includes(referenceType)) {
+      throw new BadRequestException('نوع مرجع تراکنش معتبر نیست.');
+    }
+
+    // دریافت Repositoryها از تراکنش اصلی
+    const inventoryRepository = manager.getRepository(Inventory);
+    const transactionRepository = manager.getRepository(InventoryTransaction);
+    const warehouseRepository = manager.getRepository(Warehouse);
+    const productRepository = manager.getRepository(Product);
+    const variantRepository = manager.getRepository(ProductVariant);
+    const unitRepository = manager.getRepository(Unit);
+
+    // بررسی انبار
+    const warehouse = await warehouseRepository.findOne({
+      where: {
+        id: warehouseId,
+        shopId,
+        isActive: true,
+      },
+    });
+
+    if (!warehouse) {
+      throw new NotFoundException('انبار مورد نظر پیدا نشد یا غیرفعال است.');
+    }
+
+    // دریافت و قفل محصول
+    const product = await productRepository.findOne({
+      where: {
+        id: productId,
+        shopId,
+        isActive: true,
+      },
+      lock: {
+        mode: 'pessimistic_write',
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('محصول مورد نظر پیدا نشد یا غیرفعال است.');
+    }
+
+    // اقلام ضروری موجودی ندارند
+    if (product.productType === ProductType.ESSENTIAL) {
+      throw new BadRequestException('برای اقلام ضروری ثبت موجودی مجاز نیست.');
+    }
+
+    // بررسی نوع انبار
+    const expectedWarehouseType: Record<string, WarehouseType> = {
+      [ProductType.FABRIC]: WarehouseType.FABRIC,
+      [ProductType.TRIM]: WarehouseType.TRIM,
+      [ProductType.FINISHED_CLOTHING]: WarehouseType.FINISHED_CLOTHING,
+    };
+
+    if (
+      warehouse.warehouseType !== expectedWarehouseType[product.productType]
+    ) {
+      throw new BadRequestException('نوع انبار با نوع محصول مطابقت ندارد.');
+    }
+
+    // بررسی واحد اصلی محصول
+    if (!product.baseUnitId) {
+      throw new BadRequestException('واحد اصلی محصول مشخص نشده است.');
+    }
+
+    const baseUnit = await unitRepository.findOne({
+      where: {
+        id: product.baseUnitId,
+        isActive: true,
+      },
+    });
+
+    if (!baseUnit) {
+      throw new BadRequestException(
+        'واحد اصلی محصول مشخص نشده یا غیرفعال است.',
+      );
+    }
+
+    // بررسی Variant
+    let variant: ProductVariant | null = null;
+
+    if (product.productType === ProductType.FINISHED_CLOTHING && !variantId) {
+      throw new BadRequestException(
+        'برای خروج موجودی لباس آماده، انتخاب رنگ و سایز الزامی است.',
+      );
+    }
+
+    if (product.productType === ProductType.TRIM && variantId) {
+      throw new BadRequestException(
+        'برای محصولات خرج‌کار ارسال مشخصات محصول مجاز نیست.',
+      );
+    }
+
+    if (variantId) {
+      variant = await variantRepository.findOne({
+        where: {
+          id: variantId,
+          productId,
+          isActive: true,
+        },
+      });
+
+      if (!variant) {
+        throw new BadRequestException(
+          'مشخصات محصول معتبر، فعال یا مربوط به این محصول نیست.',
+        );
+      }
+    }
+
+    // بررسی ساختار Variant پارچه
+    if (
+      product.productType === ProductType.FABRIC &&
+      variant &&
+      (!variant.fabricType?.trim() || variant.sizeId !== null)
+    ) {
+      throw new BadRequestException('مشخصات پارچه انتخاب‌شده معتبر نیست.');
+    }
+
+    // بررسی ساختار Variant لباس آماده
+    if (
+      product.productType === ProductType.FINISHED_CLOTHING &&
+      variant &&
+      (!variant.colorId || !variant.sizeId || variant.fabricType !== null)
+    ) {
+      throw new BadRequestException('مشخصات لباس باید شامل رنگ و سایز باشد.');
+    }
+
+    // بررسی واحد واردشده
+    const enteredUnit = await unitRepository.findOne({
+      where: {
+        id: unitId,
+        isActive: true,
+      },
+    });
+
+    if (!enteredUnit) {
+      throw new NotFoundException('واحد اندازه‌گیری پیدا نشد یا غیرفعال است.');
+    }
+
+    // بررسی دسته‌بندی واحدها
+    if (product.productType === ProductType.FABRIC) {
+      if (
+        enteredUnit.category !== UnitCategory.FABRIC ||
+        baseUnit.category !== UnitCategory.FABRIC
+      ) {
+        throw new BadRequestException('واحد انتخاب‌شده برای پارچه معتبر نیست.');
+      }
+    }
+
+    if (product.productType === ProductType.TRIM) {
+      if (
+        enteredUnit.category !== UnitCategory.TRIM ||
+        baseUnit.category !== UnitCategory.TRIM
+      ) {
+        throw new BadRequestException(
+          'واحد انتخاب‌شده برای خرج‌کار معتبر نیست.',
+        );
+      }
+    }
+
+    if (product.productType === ProductType.FINISHED_CLOTHING) {
+      if (
+        enteredUnit.category !== UnitCategory.MEASUREMENT ||
+        baseUnit.category !== UnitCategory.MEASUREMENT ||
+        enteredUnit.symbol !== 'pcs' ||
+        baseUnit.symbol !== 'pcs'
+      ) {
+        throw new BadRequestException('واحد لباس آماده باید عدد باشد.');
+      }
+    }
+
+    // بررسی امکان تبدیل واحد
+    const lengthSymbols = ['yard', 'm', 'cm'];
+
+    const sameUnit = enteredUnit.id === baseUnit.id;
+
+    const bothLengthUnits =
+      lengthSymbols.includes(enteredUnit.symbol) &&
+      lengthSymbols.includes(baseUnit.symbol);
+
+    // یارد فقط برای پارچه قابل استفاده است
+    if (
+      product.productType === ProductType.TRIM &&
+      (enteredUnit.symbol === 'yard' || baseUnit.symbol === 'yard')
+    ) {
+      throw new BadRequestException(
+        'استفاده از واحد یارد برای خرج‌کار مجاز نیست.',
+      );
+    }
+
+    if (!sameUnit && !bothLengthUnits) {
+      throw new BadRequestException('تبدیل این دو واحد اندازه‌گیری مجاز نیست.');
+    }
+
+    // تبدیل مقدار به واحد اصلی محصول
+    const convertedQuantity = this.convertQuantity(
+      quantity,
+      enteredUnit.conversionFactor,
+      baseUnit.conversionFactor,
+    );
+
+    const removedQuantity = this.toScaledInteger(convertedQuantity, 3);
+
+    // پیدا کردن و قفل موجودی
+    const inventoryQuery = inventoryRepository
+      .createQueryBuilder('inventory')
+      .where('inventory.shopId = :shopId', { shopId })
+      .andWhere('inventory.warehouseId = :warehouseId', {
+        warehouseId,
+      })
+      .andWhere('inventory.productId = :productId', {
+        productId,
+      });
+
+    if (variantId) {
+      inventoryQuery.andWhere('inventory.variantId = :variantId', {
+        variantId,
+      });
+    } else {
+      inventoryQuery.andWhere('inventory.variantId IS NULL');
+    }
+
+    const inventory = await inventoryQuery
+      .setLock('pessimistic_write')
+      .getOne();
+
+    if (!inventory) {
+      throw new BadRequestException(
+        'برای این محصول در انبار مورد نظر موجودی ثبت نشده است.',
+      );
+    }
+
+    if (inventory.unitId !== baseUnit.id) {
+      throw new BadRequestException(
+        'واحد موجودی فعلی با واحد اصلی محصول مطابقت ندارد.',
+      );
+    }
+
+    // بررسی کافی بودن موجودی
+    const currentQuantity = this.toScaledInteger(inventory.quantity, 3);
+
+    if (currentQuantity < removedQuantity) {
+      throw new BadRequestException(
+        `موجودی کافی نیست. موجودی فعلی: ${inventory.quantity} ${baseUnit.symbol}`,
+      );
+    }
+
+    // کاهش دقیق موجودی
+    const newQuantity = currentQuantity - removedQuantity;
+
+    const savedInventory = await inventoryRepository.save({
+      ...inventory,
+      quantity: this.fromScaledInteger(newQuantity, 3),
+    });
+
+    // ثبت تاریخچه خروج موجودی
+    const newTransaction = transactionRepository.create({
+      shopId,
+      warehouseId,
+      productId,
+      variantId: variantId ?? null,
+      unitId: baseUnit.id,
+      transactionType: InventoryTransactionType.OUT,
       quantity: convertedQuantity,
       referenceType,
       referenceId,

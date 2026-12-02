@@ -66,7 +66,7 @@ export class UsersController {
     SystemRole.USER,
     SystemRole.SUPER_ADMIN,
   )
-  @Permissions('profile.read')
+  @Permissions('users.read')
   findOne(@Param('id') id: string , @Req() req) {
     return this.usersService.findOne(id , req.user.id);
   }

@@ -13,6 +13,7 @@ import { RolesGuard } from 'src/common/guards/roles.guard';
 import { Roles } from 'src/common/decorator/roles.decorator';
 import { SystemRole } from '../users/entities/user.entity';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Permissions } from '../../common/decorator/permissions.decorator';
 
 @Controller('permissions')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -23,7 +24,8 @@ export class PermissionsController {
 
   // Get all system permissions
   @Get()
-  @Roles(SystemRole.SUPER_ADMIN, SystemRole.OWNER)
+  @Roles(SystemRole.SUPER_ADMIN, SystemRole.OWNER , SystemRole.EMPLOYEE)
+  @Permissions('roles.update')
   findAll() {
     return this.permissionsService.findAll();
   }

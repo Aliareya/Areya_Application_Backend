@@ -15,6 +15,7 @@ import { WarehouseType } from '../enums/warehouse-type.enum';
 @Entity('warehouses')
 @Unique('UQ_warehouses_shop_name', ['shopId', 'name'])
 @Unique('UQ_warehouses_shop_code', ['shopId', 'code'])
+@Unique('UQ_warehouses_shop_type', ['shopId', 'warehouseType'])
 export class Warehouse {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id!: string;

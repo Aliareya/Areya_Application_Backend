@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 
 import { Shop, ShopStatus } from './entities/shop.entity';
 
@@ -22,6 +22,8 @@ import { UpdateShopDto } from './dto/update-shop.dto';
 
 import { CloudinaryService } from '../../cloudinary/cloudinary.service';
 import { AccessControlService } from '../../common/access-control/access-control.service';
+import { Warehouse } from '../warehouses/entities/warehouse.entity';
+import { WarehouseType } from '../warehouses/enums/warehouse-type.enum';
 
 @Injectable()
 export class ShopsService {
@@ -31,6 +33,7 @@ export class ShopsService {
 
     @InjectRepository(Store)
     private readonly storeRepository: Repository<Store>,
+    private readonly dataSource: DataSource,
 
     private readonly cloudinaryService: CloudinaryService,
     private readonly accessControlService: AccessControlService,
@@ -108,6 +111,8 @@ export class ShopsService {
   }
 
   // Create shop.
+
+  // Create shop with default warehouses.
   async create(
     ownerId: string,
     storeId: string,
@@ -130,22 +135,69 @@ export class ShopsService {
         uploadedImage = await this.cloudinaryService.uploadFile(file);
       }
 
-      const shop = this.shopRepository.create({
-        name: normalizedName,
-        normalizedName,
-        slug: this.generateSlug(normalizedName),
-        phone: createShopDto.phone?.trim() || null,
-        address: createShopDto.address?.trim() || null,
-        logo: uploadedImage?.url || null,
-        logoPublicId: uploadedImage?.publicId || null,
-        storeId: store.id,
-        status: ShopStatus.ACTIVE,
+      const shop = await this.dataSource.transaction(async (manager) => {
+        const shopRepository = manager.getRepository(Shop);
+        const warehouseRepository = manager.getRepository(Warehouse);
+
+        // 1. Create shop
+        const newShop = shopRepository.create({
+          name: normalizedName,
+          normalizedName,
+          slug: this.generateSlug(normalizedName),
+          phone: createShopDto.phone?.trim() || null,
+          address: createShopDto.address?.trim() || null,
+          logo: uploadedImage?.url || null,
+          logoPublicId: uploadedImage?.publicId || null,
+          storeId: store.id,
+          status: ShopStatus.ACTIVE,
+        });
+
+        const savedShop = await shopRepository.save(newShop);
+
+        // 2. Create default warehouses
+        const warehouses = [
+          {
+            shopId: savedShop.id,
+            warehouseType: WarehouseType.FABRIC,
+            name: 'انبار پارچه',
+            code: 'WH-FABRIC',
+          },
+          {
+            shopId: savedShop.id,
+            warehouseType: WarehouseType.TRIM,
+            name: 'انبار خرج‌کار',
+            code: 'WH-TRIM',
+          },
+          {
+            shopId: savedShop.id,
+            warehouseType: WarehouseType.FINISHED_CLOTHING,
+            name: 'انبار لباس آماده',
+            code: 'WH-FINISHED',
+          },
+        ];
+
+        const warehouseEntities = warehouseRepository.create(
+          warehouses.map((warehouse) => ({
+            ...warehouse,
+            address: null,
+            description: null,
+            isActive: true,
+          })),
+        );
+
+        await warehouseRepository.save(warehouseEntities);
+
+        return savedShop;
       });
 
-      return await this.shopRepository.save(shop);
+      return shop;
     } catch (error: unknown) {
       if (uploadedImage) {
-        await this.cloudinaryService.removeImage(uploadedImage.publicId);
+        try {
+          await this.cloudinaryService.removeImage(uploadedImage.publicId);
+        } catch {
+          // Image cleanup can be retried if necessary.
+        }
       }
 
       this.handleDatabaseError(error);
