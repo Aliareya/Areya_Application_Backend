@@ -33,7 +33,7 @@ export class CategoriesController {
   // ایجاد دسته‌بندی
   @Post()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.create')
+  @Permissions('categories.create')
   create(
     @Body() dto: CreateCategoryDto,
     @Req() req: AuthenticatedRequest,
@@ -45,7 +45,7 @@ export class CategoriesController {
   // نمایش تمام دسته‌بندی‌ها
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.read')
+  @Permissions('categories.read')
   findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
     return this.categoriesService.findAll(req.user.id, shopId);
   }

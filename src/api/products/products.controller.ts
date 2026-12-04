@@ -34,19 +34,18 @@ export class ProductsController {
 
   @Post()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.create')
+  @Permissions('products.create')
   create(
     @Body() dto: CreateProductDto,
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
   ) {
-    console.log('PRODUCT CREATE API CALLED');
     return this.productsService.create(req.user.id, shopId, dto);
   }
 
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.read')
+  @Permissions('products.read')
   findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
     return this.productsService.findAll(req.user.id, shopId);
   }
