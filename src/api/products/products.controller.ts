@@ -47,24 +47,24 @@ export class ProductsController {
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('products.read')
   findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
-    return this.productsService.findAll(req.user.id, shopId);
+    return this.productsService.findAll(req.user.id, shopId , req.user.systemRole);
   }
 
   @Get(':productId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.read')
+  @Permissions('products.read')
   findOne(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
     @Param('productId') productId: string,
   ) {
-    return this.productsService.findOne(req.user.id, shopId, productId);
+    return this.productsService.findOne(req.user.id,req.user.systemRole, shopId, productId);
   }
 
   // // ویرایش محصول
   @Patch(':productId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.update')
+  @Permissions('products.update')
   update(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
@@ -76,7 +76,7 @@ export class ProductsController {
 
   @Patch(':productId/activate')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.active')
+  @Permissions('products.update')
   activate(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -87,7 +87,7 @@ export class ProductsController {
 
   @Patch(':productId/deactivate')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.deactive')
+  @Permissions('products.update')
   deactivate(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -99,7 +99,7 @@ export class ProductsController {
   // ایجاد مشخصات پارچه برای محصول
   @Post(':productId/fabric-variants')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.update')
+  @Permissions('products.update')
   createFabricVariant(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,

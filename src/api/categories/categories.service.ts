@@ -128,11 +128,12 @@ export class CategoriesService {
   }
 
   // نمایش تمام دسته‌بندی‌های دکان
-  async findAll(userId: string, shopId: string) {
+  async findAll(userId: string, shopId: string , productType?: ProductType) {
     await this.accessControlService.validateUserShopAccess(userId, shopId);
     const categories = await this.categoryRepository.find({
       where: {
         shopId,
+        productType: productType || undefined,
       },
       order: {
         createdAt: 'DESC',

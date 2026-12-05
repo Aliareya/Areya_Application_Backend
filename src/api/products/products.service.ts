@@ -32,6 +32,7 @@ import { Color } from '../colors/entities/color.entity';
 import { CreateFabricVariantDto } from './dto/create-fabric-variant.dto';
 import { Size } from '../sizes/entities/size.entity';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto';
+import { SystemRole } from '../users/entities/user.entity';
 
 @Injectable()
 export class ProductsService {
@@ -219,7 +220,7 @@ export class ProductsService {
     });
   }
 
-  async findAll(userId: string, shopId: string): Promise<Product[]> {
+  async findAll(userId: string, shopId: string , systemRole: string): Promise<Product[]> {
     validateIds({
       userId,
       shopId,
@@ -230,7 +231,7 @@ export class ProductsService {
     const products = await this.productRepository.find({
       where: {
         shopId,
-        isActive: true,
+        isActive: systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER ? undefined :true,
       },
       relations: {
         category: true,
@@ -269,6 +270,7 @@ export class ProductsService {
 
   async findOne(
     userId: string,
+    systemRole: string,
     shopId: string,
     productId: string,
   ): Promise<Product> {
@@ -276,6 +278,7 @@ export class ProductsService {
       userId,
       shopId,
       productId,
+
     });
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
@@ -284,7 +287,7 @@ export class ProductsService {
       where: {
         id: productId,
         shopId,
-        isActive: true,
+        isActive: systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER ? undefined :true
       },
       relations: {
         category: true,

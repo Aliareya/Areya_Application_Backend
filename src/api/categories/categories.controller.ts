@@ -8,6 +8,8 @@ import {
   Delete,
   UseGuards,
   Req,
+  Query,
+  ParseEnumPipe,
 } from '@nestjs/common';
 
 import { CategoriesService } from './categories.service';
@@ -24,6 +26,7 @@ import { Permissions } from '../../common/decorator/permissions.decorator';
 
 import { SystemRole } from '../users/entities/user.entity';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
+import { ProductType } from '../products/enums/product-type.enum';
 
 @Controller('shops/:shopId/categories')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -46,14 +49,19 @@ export class CategoriesController {
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('categories.read')
-  findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
-    return this.categoriesService.findAll(req.user.id, shopId);
+  findAll(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Query('productType', new ParseEnumPipe(ProductType, { optional: true }))
+    productType?: ProductType,
+  ) {
+    return this.categoriesService.findAll(req.user.id, shopId, productType);
   }
 
   // نمایش یک دسته‌بندی
   @Get(':categoryId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.read')
+  @Permissions('categories.read')
   findOne(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
@@ -65,7 +73,7 @@ export class CategoriesController {
   // ویرایش دسته‌بندی
   @Patch(':categoryId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.update')
+  @Permissions('categories.update')
   update(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
@@ -78,7 +86,7 @@ export class CategoriesController {
   // حذف دسته‌بندی
   @Delete(':categoryId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.delete')
+  @Permissions('categories.delete')
   remove(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
@@ -90,7 +98,7 @@ export class CategoriesController {
   // فعال‌سازی مجدد دسته‌بندی
   @Patch(':categoryId/activate')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('category.update')
+  @Permissions('categories.update')
   activate(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
