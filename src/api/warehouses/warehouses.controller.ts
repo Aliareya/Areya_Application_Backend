@@ -28,7 +28,7 @@ export class WarehousesController {
   // ایجاد انبار
   @Post()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('warehouse.create')
+  @Permissions('warehouses.create')
   create(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -45,7 +45,7 @@ export class WarehousesController {
   // دریافت جزئیات یک انبار
   @Get(':warehouseId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('warehouse.readOne')
+  @Permissions('warehouses.read')
   getOne(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -57,7 +57,7 @@ export class WarehousesController {
   // // ویرایش انبار
     @Patch(':warehouseId')
     @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-    @Permissions('warehouse.update')
+    @Permissions('warehouses.update')
     update(
       @Req() req,
       @Param('shopId') shopId: string,
@@ -70,7 +70,7 @@ export class WarehousesController {
   // // فعال‌سازی انبار
   @Patch(':warehouseId/activate')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('warehouse.activate')
+  @Permissions('warehouses.update')
   activate(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -82,7 +82,7 @@ export class WarehousesController {
   // // غیرفعال‌سازی انبار
   @Patch(':warehouseId/deactivate')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('warehouse.deactivate')
+  @Permissions('warehouses.update')
   deactivate(
     @Req() req,
     @Param('shopId') shopId: string,

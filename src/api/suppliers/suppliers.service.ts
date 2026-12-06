@@ -72,6 +72,10 @@ export class SuppliersService {
         id: supplierID,
         shopId: shopID,
       },
+      relations: {
+        shop: true,
+      },
+
     });
 
     if (!supplier) {
@@ -103,7 +107,60 @@ export class SuppliersService {
     supplier.address = DTO.address ?? supplier.address;
     supplier.phone = DTO.phone ?? supplier.phone;
     supplier.description = DTO.description ?? supplier.description;
-    supplier.isActive = DTO.isActive ?? supplier.isActive;
+
+    return await this.supplierRepository.save(supplier);
+  }
+
+  async activate(
+    userID: string,
+    shopID: string,
+    supplierID: string,
+  ): Promise<Supplier> {
+    await this.accessControlService.validateUserShopAccess(userID, shopID);
+
+    const supplier = await this.supplierRepository.findOne({
+      where: {
+        id: supplierID,
+        shopId: shopID,
+      },
+    });
+
+    if (!supplier) {
+      throw new NotFoundException('تأمین‌کننده مورد نظر پیدا نشد.');
+    }
+
+    if (supplier.isActive) {
+      return supplier;
+    }
+
+    supplier.isActive = true;
+
+    return await this.supplierRepository.save(supplier);
+  }
+
+  async deactivate(
+    userID: string,
+    shopID: string,
+    supplierID: string,
+  ): Promise<Supplier> {
+    await this.accessControlService.validateUserShopAccess(userID, shopID);
+
+    const supplier = await this.supplierRepository.findOne({
+      where: {
+        id: supplierID,
+        shopId: shopID,
+      },
+    });
+
+    if (!supplier) {
+      throw new NotFoundException('تأمین‌کننده مورد نظر پیدا نشد.');
+    }
+
+    if (!supplier.isActive) {
+      return supplier;
+    }
+
+    supplier.isActive = false;
 
     return await this.supplierRepository.save(supplier);
   }

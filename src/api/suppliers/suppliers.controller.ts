@@ -20,11 +20,11 @@ import { AuthenticatedRequest } from '../../common/interfaces/authenticated-requ
 import { Roles } from '../../common/decorator/roles.decorator';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Controller('shop/:shopID/suppliers')
+@Controller('shops/:shopID/suppliers')
 export class SuppliersController {
   constructor(private readonly suppliersService: SuppliersService) {}
 
-  @Permissions('shop.create')
+  @Permissions('suppliers.create')
   @Post()
   create(
     @Req() req: AuthenticatedRequest,
@@ -36,7 +36,7 @@ export class SuppliersController {
   }
 
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('shop.read')
+  @Permissions('suppliers.read')
   @Get()
   findAll(@Req() req: AuthenticatedRequest, @Param('shopID') shopID: string) {
     const userID = req?.user.id;
@@ -44,6 +44,7 @@ export class SuppliersController {
   }
 
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('suppliers.read')
   @Get(':id')
   findOne(
     @Param('id') id: string,
@@ -51,10 +52,11 @@ export class SuppliersController {
     @Param('shopID') shopID: string,
   ) {
     const userID = req?.user.id;
-    return this.suppliersService.findOne(userID ,shopID, id);
+    return this.suppliersService.findOne(userID, shopID, id);
   }
-  
+
   @Patch(':id')
+  @Permissions('suppliers.update')
   update(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
@@ -62,11 +64,30 @@ export class SuppliersController {
     @Body() updateSupplierDto: UpdateSupplierDto,
   ) {
     const userID = req?.user.id;
-    return this.suppliersService.update(userID , shopID , id, updateSupplierDto);
+    return this.suppliersService.update(userID, shopID, id, updateSupplierDto);
   }
 
-  // @Delete(':id')
-  // remove(@Param('id') id: string) {
-  //   return this.suppliersService.remove(+id);
-  // }
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('suppliers.update')
+  @Patch(':id/activate')
+  activate(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+    @Param('shopID') shopID: string,
+  ) {
+    const userID = req.user.id;
+    return this.suppliersService.activate(userID, shopID, id);
+  }
+
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('suppliers.update')
+  @Patch(':id/deactivate')
+  deactivate(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+    @Param('shopID') shopID: string,
+  ) {
+    const userID = req.user.id;
+    return this.suppliersService.deactivate(userID, shopID, id);
+  }
 }
