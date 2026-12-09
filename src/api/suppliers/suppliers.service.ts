@@ -6,9 +6,11 @@ import { Repository } from 'typeorm';
 import { Supplier } from './entities/supplier.entity';
 import { Shop } from '../shops/entities/shop.entity';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
-import { AccessControlService } from 'src/common/access-control/access-control.service';
+import { AccessControlService } from '../../common/access-control/access-control.service';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 import { generateSupplierCode } from '../../common/helpers/supplier.helper';
+import { SupplierCategory } from './enums/suppliers.enum';
+import { SystemRole } from '../users/entities/user.entity';
 
 @Injectable()
 export class SuppliersService {
@@ -52,12 +54,14 @@ export class SuppliersService {
     return await this.supplierRepository.save(supplier);
   }
 
-  async findAll(userID: string, shopID: string) {
+  async findAll(userID: string, userRole: string, shopID: string, category?: SupplierCategory) {
     await this.accessControlService.validateUserShopAccess(userID, shopID);
 
     return await this.supplierRepository.find({
       where: {
         shopId: shopID,
+        isActive: userRole === SystemRole.OWNER ||userRole === SystemRole.EMPLOYEE ? undefined : true,
+        ...(category && { category }),
       },
       order: {
         id: 'DESC',
@@ -75,7 +79,6 @@ export class SuppliersService {
       relations: {
         shop: true,
       },
-
     });
 
     if (!supplier) {

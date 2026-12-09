@@ -220,7 +220,12 @@ export class ProductsService {
     });
   }
 
-  async findAll(userId: string, shopId: string , systemRole: string): Promise<Product[]> {
+  async findAll(
+    userId: string,
+    shopId: string,
+    systemRole: string,
+    productType?: ProductType,
+  ): Promise<Product[]> {
     validateIds({
       userId,
       shopId,
@@ -231,7 +236,11 @@ export class ProductsService {
     const products = await this.productRepository.find({
       where: {
         shopId,
-        isActive: systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER ? undefined :true,
+        ...(productType && { productType }),
+        isActive:
+          systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER
+            ? undefined
+            : true,
       },
       relations: {
         category: true,
@@ -278,7 +287,6 @@ export class ProductsService {
       userId,
       shopId,
       productId,
-
     });
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
@@ -287,7 +295,10 @@ export class ProductsService {
       where: {
         id: productId,
         shopId,
-        isActive: systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER ? undefined :true
+        isActive:
+          systemRole === SystemRole.EMPLOYEE || systemRole === SystemRole.OWNER
+            ? undefined
+            : true,
       },
       relations: {
         category: true,
@@ -490,7 +501,28 @@ export class ProductsService {
     };
   }
 
-  // product variants service will handle the variants, so we don't need to handle them here
+  private async validateColorAccess(
+    colorRepository: Repository<Color>,
+    colorId: string,
+    shopId: string,
+  ): Promise<Color> {
+    const color = await colorRepository
+      .createQueryBuilder('color')
+      .where('color.id = :colorId', { colorId })
+      .andWhere('color.isActive = :isActive', {
+        isActive: true,
+      })
+      .andWhere('(color.shopId IS NULL OR color.shopId = :shopId)', { shopId })
+      .getOne();
+
+    if (!color) {
+      throw new NotFoundException(
+        'رنگ انتخاب‌شده پیدا نشد، غیرفعال است یا متعلق به دوکان دیگری است.',
+      );
+    }
+
+    return color;
+  }
 
   async createFabricVariant(
     userId: string,
@@ -538,24 +570,17 @@ export class ProductsService {
           );
         }
 
+        // بررسی رنگ عمومی یا اختصاصی دوکان
         if (dto.colorId) {
-          const color = await colorRepository.findOne({
-            where: {
-              id: dto.colorId,
-              isActive: true,
-            },
-          });
-
-          if (!color) {
-            throw new NotFoundException(
-              'رنگ انتخاب‌شده پیدا نشد یا غیرفعال است.',
-            );
-          }
+          await this.validateColorAccess(colorRepository, dto.colorId, shopId);
         }
 
+        // بررسی مشخصات تکراری
         const existingVariant = await variantRepository
           .createQueryBuilder('variant')
-          .where('variant.productId = :productId', { productId })
+          .where('variant.productId = :productId', {
+            productId,
+          })
           .andWhere(
             'LOWER(BTRIM(variant.fabricType)) = LOWER(BTRIM(:fabricType))',
             { fabricType },
@@ -575,6 +600,7 @@ export class ProductsService {
           );
         }
 
+        // تولید کد یکتا
         let code = '';
         let isUnique = false;
 
@@ -597,6 +623,7 @@ export class ProductsService {
           );
         }
 
+        // ساخت Variant
         const variant = variantRepository.create({
           productId,
           fabricType,
@@ -634,8 +661,18 @@ export class ProductsService {
       colorId: dto.colorId,
     });
 
+    // بررسی معتبر بودن شناسه سایزها
     for (const sizeId of dto.sizeIds) {
       validateIds({ sizeId });
+    }
+
+    // جلوگیری از ارسال سایز تکراری در یک درخواست
+    const uniqueSizeIds = [...new Set(dto.sizeIds)];
+
+    if (uniqueSizeIds.length !== dto.sizeIds.length) {
+      throw new BadRequestException(
+        'یک سایز را نمی‌توانید چند بار انتخاب کنید.',
+      );
     }
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
@@ -660,45 +697,31 @@ export class ProductsService {
           throw new NotFoundException('محصول مورد نظر پیدا نشد.');
         }
 
-        // فقط لباس آماده اجازه داشتن این نوع Variant را دارد
+        // بررسی نوع محصول
         if (product.productType !== ProductType.FINISHED_CLOTHING) {
           throw new BadRequestException(
             'ایجاد مشخصات رنگ و سایز فقط برای لباس‌های آماده مجاز است.',
           );
         }
 
-        // بررسی رنگ
-        const color = await colorRepository.findOne({
-          where: {
-            id: dto.colorId,
-            isActive: true,
-          },
-        });
+        // بررسی رنگ عمومی یا اختصاصی دوکان
+        await this.validateColorAccess(colorRepository, dto.colorId, shopId);
 
-        if (!color) {
-          throw new NotFoundException(
-            'رنگ انتخاب‌شده پیدا نشد یا غیرفعال است.',
-          );
-        }
-
-        // بررسی فعال‌بودن تمام سایزهای ارسال‌شده
+        // بررسی سایزهای فعال و اختصاصی همین دوکان
         const sizes = await sizeRepository
           .createQueryBuilder('size')
           .where('size.id IN (:...sizeIds)', {
-            sizeIds: dto.sizeIds,
+            sizeIds: uniqueSizeIds,
           })
           .andWhere('size.isActive = :isActive', {
             isActive: true,
           })
+          .andWhere('size.shopId = :shopId', {
+            shopId,
+          })
           .getMany();
 
-        if (sizes.length !== dto.sizeIds.length) {
-          throw new NotFoundException(
-            'یکی از سایزهای انتخاب‌شده پیدا نشد یا غیرفعال است.',
-          );
-        }
-
-        // پیدا کردن ترکیب‌هایی که قبلاً ثبت شده‌اند
+        // پیدا کردن ترکیب‌های قبلی رنگ و سایز
         const existingVariants = await variantRepository
           .createQueryBuilder('variant')
           .select('variant.sizeId', 'sizeId')
@@ -709,7 +732,7 @@ export class ProductsService {
             colorId: dto.colorId,
           })
           .andWhere('variant.sizeId IN (:...sizeIds)', {
-            sizeIds: dto.sizeIds,
+            sizeIds: uniqueSizeIds,
           })
           .andWhere('variant.fabricType IS NULL')
           .getRawMany<{ sizeId: string }>();
@@ -718,24 +741,24 @@ export class ProductsService {
           existingVariants.map((variant) => variant.sizeId),
         );
 
-        // فقط سایزهایی که قبلاً ثبت نشده‌اند
-        const newSizeIds = dto.sizeIds.filter(
+        // جداکردن سایزهایی که قبلاً ثبت نشده‌اند
+        const newSizeIds = uniqueSizeIds.filter(
           (sizeId) => !existingSizeIds.has(sizeId),
         );
 
-        // اگر همه ترکیب‌ها قبلاً ثبت شده باشند
+        // اگر تمام ترکیب‌ها قبلاً ثبت شده باشند
         if (newSizeIds.length === 0) {
           return {
             message: 'تمام ترکیب‌های انتخاب‌شده قبلاً ثبت شده‌اند.',
             createdCount: 0,
-            skippedCount: dto.sizeIds.length,
+            skippedCount: uniqueSizeIds.length,
             createdVariants: [],
           };
         }
 
         const newVariants: ProductVariant[] = [];
 
-        // تولید کد و ساخت Variant برای هر سایز جدید
+        // ساخت Variantهای جدید
         for (const sizeId of newSizeIds) {
           let code = '';
           let isUnique = false;
@@ -772,13 +795,13 @@ export class ProductsService {
           newVariants.push(variant);
         }
 
-        // ذخیره تمام Variantهای جدید
+        // ذخیره Variantهای جدید
         const savedVariants = await variantRepository.save(newVariants);
 
         return {
           message: 'مشخصات لباس با موفقیت ثبت شد.',
           createdCount: savedVariants.length,
-          skippedCount: existingSizeIds.size,
+          skippedCount: uniqueSizeIds.length - newSizeIds.length,
           createdVariants: savedVariants,
         };
       });
@@ -867,5 +890,4 @@ export class ProductsService {
       })),
     };
   }
-  
 }

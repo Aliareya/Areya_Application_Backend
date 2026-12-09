@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Req,
+  Query,
 } from '@nestjs/common';
 import { SuppliersService } from './suppliers.service';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
@@ -18,6 +19,7 @@ import { Permissions } from '../../common/decorator/permissions.decorator';
 import { SystemRole } from '../users/entities/user.entity';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
 import { Roles } from '../../common/decorator/roles.decorator';
+import { SupplierCategory } from './enums/suppliers.enum';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('shops/:shopID/suppliers')
@@ -38,9 +40,15 @@ export class SuppliersController {
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('suppliers.read')
   @Get()
-  findAll(@Req() req: AuthenticatedRequest, @Param('shopID') shopID: string) {
-    const userID = req?.user.id;
-    return this.suppliersService.findAll(userID, shopID);
+  findAll(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopID') shopID: string,
+    @Query('category') category?: SupplierCategory,
+  ) {
+    const userID = req.user.id;
+    const userRole = req.user.systemRole;
+
+    return this.suppliersService.findAll(userID, userRole, shopID, category);
   }
 
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)

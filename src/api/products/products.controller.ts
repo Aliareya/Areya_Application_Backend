@@ -8,6 +8,7 @@ import {
   Delete,
   UseGuards,
   Req,
+  Query,
 } from '@nestjs/common';
 
 import { ProductsService } from './products.service';
@@ -26,6 +27,7 @@ import { SystemRole } from '../users/entities/user.entity';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
 import { CreateFabricVariantDto } from './dto/create-fabric-variant.dto';
 import { CreateProductVariantDto } from './dto/create-product-variant.dto';
+import { ProductType } from './enums/product-type.enum';
 
 @Controller('shops/:shopId/products')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -46,8 +48,17 @@ export class ProductsController {
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('products.read')
-  findAll(@Req() req: AuthenticatedRequest, @Param('shopId') shopId: string) {
-    return this.productsService.findAll(req.user.id, shopId , req.user.systemRole);
+  findAll(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Query('productType') productType?: ProductType,
+  ) {
+    return this.productsService.findAll(
+      req.user.id,
+      shopId,
+      req.user.systemRole,
+      productType,
+    );
   }
 
   @Get(':productId')
@@ -58,7 +69,12 @@ export class ProductsController {
     @Param('shopId') shopId: string,
     @Param('productId') productId: string,
   ) {
-    return this.productsService.findOne(req.user.id,req.user.systemRole, shopId, productId);
+    return this.productsService.findOne(
+      req.user.id,
+      req.user.systemRole,
+      shopId,
+      productId,
+    );
   }
 
   // // ویرایش محصول
@@ -116,7 +132,7 @@ export class ProductsController {
 
   @Post(':productId/clothing-variants')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.update')
+  @Permissions('products.update')
   createClothingVariants(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
@@ -133,7 +149,7 @@ export class ProductsController {
 
   @Get(':productId/variants')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
-  @Permissions('product.read')
+  @Permissions('products.read')
   findAllVariants(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
