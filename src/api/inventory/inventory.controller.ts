@@ -17,11 +17,15 @@ export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
 
   // دریافت تمام موجودی‌های دکان
-  @Get()
+  @Get('warehouses/:warehouseId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('inventory.read')
-  getAll(@Req() req, @Param('shopId') shopId: string) {
-    return this.inventoryService.getAll(req.user.id, shopId);
+  getAll(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('warehouseId') warehouseId: string,
+  ) {
+    return this.inventoryService.getAll(req.user.id, shopId, warehouseId);
   }
 
   // دریافت جزئیات یک موجودی

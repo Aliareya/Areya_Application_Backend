@@ -8,7 +8,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 
-import { Purchase, PurchaseStatus } from './entities/purchase.entity';
+import {
+  Purchase,
+  PurchaseStatus,
+  PurchaseType,
+} from './entities/purchase.entity';
 import {
   PurchasePayment,
   PurchasePaymentMethod,
@@ -55,6 +59,7 @@ export class PurchasesService {
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
     const {
+      purchaseType,
       warehouseId,
       supplierId,
       supplierInvoiceNumber,
@@ -76,6 +81,17 @@ export class PurchasesService {
       const purchaseItemRepository = manager.getRepository(PurchaseItem);
       const paymentRepository = manager.getRepository(PurchasePayment);
 
+      // 1. تعیین نوع مجاز انبار و محصول براساس نوع خرید
+      const expectedWarehouseType =
+        purchaseType === PurchaseType.FABRIC
+          ? WarehouseType.FABRIC
+          : WarehouseType.TRIM;
+
+      const expectedProductType =
+        purchaseType === PurchaseType.FABRIC
+          ? ProductType.FABRIC
+          : ProductType.TRIM;
+
       // 2. بررسی انبار
       const warehouse = await warehouseRepository.findOne({
         where: {
@@ -87,6 +103,10 @@ export class PurchasesService {
 
       if (!warehouse) {
         throw new NotFoundException('انبار مورد نظر پیدا نشد یا غیرفعال است.');
+      }
+
+      if (warehouse.warehouseType !== expectedWarehouseType) {
+        throw new BadRequestException('نوع انبار با نوع خرید مطابقت ندارد.');
       }
 
       // 3. بررسی تأمین‌کننده
@@ -132,7 +152,7 @@ export class PurchasesService {
           throw new BadRequestException('قیمت واحد نمی‌تواند منفی باشد.');
         }
 
-        // محاسبه قیمت کل قلم با گرد کردن تا دو رقم اعشار
+        // محاسبه قیمت کل قلم
         const lineTotalCents = (quantityMilli * unitPriceCents + 500n) / 1000n;
 
         totalAmountInCents += lineTotalCents;
@@ -155,25 +175,10 @@ export class PurchasesService {
           );
         }
 
-        // محصولات ضروری در ماژول خرید پذیرفته نمی‌شوند
-        if (product.productType === ProductType.ESSENTIAL) {
+        // بررسی مطابقت نوع محصول با نوع خرید
+        if (product.productType !== expectedProductType) {
           throw new BadRequestException(
-            `محصول ${product.name} از نوع ضروری است و نمی‌توان آن را در این ماژول خرید ثبت کرد.`,
-          );
-        }
-
-        // بررسی مطابقت نوع محصول با انبار
-        const expectedWarehouseType: Record<string, WarehouseType> = {
-          [ProductType.FABRIC]: WarehouseType.FABRIC,
-          [ProductType.TRIM]: WarehouseType.TRIM,
-          [ProductType.FINISHED_CLOTHING]: WarehouseType.FINISHED_CLOTHING,
-        };
-
-        if (
-          expectedWarehouseType[product.productType] !== warehouse.warehouseType
-        ) {
-          throw new BadRequestException(
-            `محصول ${product.name} با نوع این انبار مطابقت ندارد.`,
+            `محصول ${product.name} با نوع این خرید مطابقت ندارد.`,
           );
         }
 
@@ -191,37 +196,22 @@ export class PurchasesService {
           );
         }
 
-        if (
-          product.productType === ProductType.FABRIC &&
-          unit.category !== UnitCategory.FABRIC
-        ) {
-          throw new BadRequestException(
-            `واحد انتخاب‌شده برای محصول پارچه معتبر نیست.`,
-          );
-        }
+        // بررسی دسته‌بندی واحد
+        const expectedUnitCategory =
+          purchaseType === PurchaseType.FABRIC
+            ? UnitCategory.FABRIC
+            : UnitCategory.TRIM;
 
-        if (
-          product.productType === ProductType.TRIM &&
-          unit.category !== UnitCategory.TRIM
-        ) {
+        if (unit.category !== expectedUnitCategory) {
           throw new BadRequestException(
-            `واحد انتخاب‌شده برای محصول خرج‌کار معتبر نیست.`,
+            purchaseType === PurchaseType.FABRIC
+              ? 'واحد انتخاب‌شده برای محصول پارچه معتبر نیست.'
+              : 'واحد انتخاب‌شده برای محصول خرج‌کار معتبر نیست.',
           );
-        }
-
-        if (product.productType === ProductType.FINISHED_CLOTHING) {
-          if (
-            unit.category !== UnitCategory.MEASUREMENT ||
-            unit.symbol !== 'pcs'
-          ) {
-            throw new BadRequestException(
-              'واحد اندازه‌گیری لباس آماده باید عدد (pcs) باشد.',
-            );
-          }
         }
 
         // بررسی واحد پایه محصول
-        if (!product.baseUnitId) {
+        if (!product.baseUnitId || !product.baseUnit) {
           throw new BadRequestException(
             `برای محصول ${product.name} واحد پایه تعیین نشده است.`,
           );
@@ -246,38 +236,21 @@ export class PurchasesService {
           }
         }
 
-        if (product.productType === ProductType.TRIM && item.variantId) {
+        // خرج‌کار نباید واریانت داشته باشد
+        if (purchaseType === PurchaseType.TRIM && item.variantId) {
           throw new BadRequestException(
             'برای محصولات خرج‌کار انتخاب تنوع مجاز نیست.',
           );
         }
 
+        // بررسی واریانت پارچه
         if (
-          product.productType === ProductType.FINISHED_CLOTHING &&
-          !item.variantId
-        ) {
-          throw new BadRequestException(
-            `برای محصول لباس آماده ${product.name} انتخاب رنگ و سایز الزامی است.`,
-          );
-        }
-
-        if (
-          product.productType === ProductType.FABRIC &&
+          purchaseType === PurchaseType.FABRIC &&
           variant &&
           (!variant.fabricType || variant.sizeId !== null)
         ) {
           throw new BadRequestException(
             'تنوع انتخاب‌شده برای محصول پارچه معتبر نیست.',
-          );
-        }
-
-        if (
-          product.productType === ProductType.FINISHED_CLOTHING &&
-          variant &&
-          (!variant.colorId || !variant.sizeId || variant.fabricType !== null)
-        ) {
-          throw new BadRequestException(
-            'تنوع انتخاب‌شده برای لباس آماده معتبر نیست.',
           );
         }
 
@@ -317,6 +290,7 @@ export class PurchasesService {
       // 7. ثبت خرید
       const purchase = purchaseRepository.create({
         shopId,
+        purchaseType,
         warehouseId,
         supplierId,
         purchaseNumber,
@@ -345,7 +319,7 @@ export class PurchasesService {
 
       await purchaseItemRepository.save(purchaseItems);
 
-      // 9. ثبت پرداخت اولیه در صورت موجود بودن
+      // 9. ثبت پرداخت اولیه
       if (initialPayment) {
         const payment = paymentRepository.create({
           purchaseId: savedPurchase.id,

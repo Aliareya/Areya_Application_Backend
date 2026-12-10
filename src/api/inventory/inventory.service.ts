@@ -157,13 +157,22 @@ export class InventoryService {
   // دریافت تمام موجودی‌های یک دکان
   // =========================================
 
-  async getAll(userId: string, shopId: string) {
-    this.validateIds(userId, shopId);
+  async getAll(
+    userId: string,
+    shopId: string,
+    warehouseId: string,
+    page = 1,
+    limit = 10,
+  ) {
+    this.validateIds(userId, shopId, warehouseId);
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
-    return this.inventoryRepository.find({
-      where: { shopId },
+    const [data, total] = await this.inventoryRepository.findAndCount({
+      where: {
+        shopId,
+        warehouseId,
+      },
 
       relations: {
         warehouse: true,
@@ -184,7 +193,20 @@ export class InventoryService {
       order: {
         createdAt: 'DESC',
       },
+
+      skip: (page - 1) * limit,
+      take: limit,
     });
+
+    return {
+      data,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   // =========================================
@@ -1010,5 +1032,44 @@ export class InventoryService {
         symbol: baseUnit.symbol,
       },
     };
+  }
+
+  async getProductInventory(
+    userId: string,
+    shopId: string,
+    warehouseId: string,
+    productId: string,
+  ) {
+    this.validateIds(userId, shopId, warehouseId, productId);
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    return this.inventoryRepository.find({
+      where: {
+        shopId,
+        warehouseId,
+        productId,
+      },
+
+      relations: {
+        warehouse: true,
+
+        product: {
+          category: true,
+          baseUnit: true,
+        },
+
+        variant: {
+          color: true,
+          size: true,
+        },
+
+        unit: true,
+      },
+
+      order: {
+        createdAt: 'DESC',
+      },
+    });
   }
 }

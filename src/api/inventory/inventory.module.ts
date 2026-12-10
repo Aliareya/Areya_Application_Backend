@@ -14,6 +14,7 @@ import { ProductVariant } from '../products/entities/product-variant.entity';
 import { Unit } from '../units/entities/unit.entity';
 
 import { AccessControlModule } from '../../common/access-control/access-control.module';
+import { WarehouseInventoryController } from './warehouse-inventory.controller';
 
 @Module({
   imports: [
@@ -27,7 +28,7 @@ import { AccessControlModule } from '../../common/access-control/access-control.
     ]),
     AccessControlModule,
   ],
-  controllers: [InventoryController],
+  controllers: [InventoryController , WarehouseInventoryController],
   providers: [InventoryService],
   exports: [InventoryService],
 })

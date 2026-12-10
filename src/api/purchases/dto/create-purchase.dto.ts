@@ -14,6 +14,7 @@ import {
 import { Type } from 'class-transformer';
 
 import { PurchasePaymentMethod } from '../entities/purchase-payment.entity';
+import { PurchaseType } from '../entities/purchase.entity';
 
 class CreatePurchaseItemDto {
   @IsString()
@@ -63,6 +64,11 @@ class CreatePurchasePaymentDto {
 }
 
 export class CreatePurchaseDto {
+  @IsEnum(PurchaseType, {
+    message: 'نوع خرید معتبر نیست.',
+  })
+  purchaseType!: PurchaseType;
+
   @IsString()
   @Matches(/^[1-9]\d*$/)
   warehouseId!: string;

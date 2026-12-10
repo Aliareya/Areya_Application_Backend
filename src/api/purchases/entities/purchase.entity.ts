@@ -8,16 +8,24 @@ import {
   UpdateDateColumn,
   Unique,
   Check,
+  OneToMany,
 } from 'typeorm';
 
 import { Shop } from '../../shops/entities/shop.entity';
 import { Warehouse } from '../../warehouses/entities/warehouse.entity';
 import { Supplier } from '../../suppliers/entities/supplier.entity';
+import { PurchaseItem } from './purchase-item.entity';
+import { PurchasePayment } from './purchase-payment.entity';
 
 export enum PurchaseStatus {
   DRAFT = 'draft',
   COMPLETED = 'completed',
   CANCELLED = 'cancelled',
+}
+
+export enum PurchaseType {
+  FABRIC = 'fabric',
+  TRIM = 'trim',
 }
 
 @Entity('purchases')
@@ -54,6 +62,19 @@ export class Purchase {
     foreignKeyConstraintName: 'FK_purchases_warehouse',
   })
   warehouse!: Warehouse;
+
+  @Column({
+    name: 'purchase_type',
+    type: 'enum',
+    enum: PurchaseType,
+  })
+  purchaseType!: PurchaseType;
+
+  @OneToMany(() => PurchaseItem, (item) => item.purchase)
+  items!: PurchaseItem[];
+
+  @OneToMany(() => PurchasePayment, (payment) => payment.purchase)
+  payments!: PurchasePayment[];
 
   // فروشنده
   @Column({ name: 'supplier_id', type: 'bigint' })
