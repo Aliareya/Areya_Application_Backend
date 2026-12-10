@@ -73,6 +73,11 @@ export class ProductsService {
       const categoryRepository = manager.getRepository(Category);
       const productRepository = manager.getRepository(Product);
       const unitRepository = manager.getRepository(Unit);
+      const variantRepository = manager.getRepository(ProductVariant);
+      const colorRepository = manager.getRepository(Color);
+      const sizeRepository = manager.getRepository(Size);
+
+      const variants = dto.variants ?? [];
 
       // بررسی دسته‌بندی
       const category = await categoryRepository.findOne({
@@ -90,11 +95,10 @@ export class ProductsService {
         );
       }
 
-      // تعیین واحد پایه بر اساس نوع محصول
+      // تعیین واحد پایه
       let baseUnit: Unit | null = null;
 
       if (dto.productType === ProductType.FABRIC) {
-        // واحد پایه پارچه همیشه یارد است
         baseUnit = await unitRepository.findOne({
           where: {
             category: UnitCategory.FABRIC,
@@ -113,7 +117,6 @@ export class ProductsService {
           throw new BadRequestException('واحد پایه پارچه باید یارد باشد.');
         }
       } else if (dto.productType === ProductType.TRIM) {
-        // واحد پایه خرج‌کار باید توسط کاربر انتخاب شود
         if (!dto.baseUnitId) {
           throw new BadRequestException(
             'انتخاب واحد اندازه‌گیری برای خرج‌کار الزامی است.',
@@ -134,7 +137,6 @@ export class ProductsService {
           );
         }
       } else if (dto.productType === ProductType.FINISHED_CLOTHING) {
-        // واحد پایه لباس آماده همیشه عدد است
         baseUnit = await unitRepository.findOne({
           where: {
             category: UnitCategory.MEASUREMENT,
@@ -153,7 +155,6 @@ export class ProductsService {
           throw new BadRequestException('واحد پایه لباس آماده باید عدد باشد.');
         }
       } else if (dto.productType === ProductType.ESSENTIAL) {
-        // برای اقلام ضروری فعلاً واحد پایه تعیین نمی‌شود
         if (dto.baseUnitId) {
           throw new BadRequestException(
             'برای این نوع محصول انتخاب واحد پایه مجاز نیست.',
@@ -161,7 +162,18 @@ export class ProductsService {
         }
       }
 
-      // بررسی تکراری نبودن نام محصول در همین دکان
+      // بررسی مجاز بودن Variant برای نوع محصول
+      if (
+        variants.length > 0 &&
+        dto.productType !== ProductType.FABRIC &&
+        dto.productType !== ProductType.FINISHED_CLOTHING
+      ) {
+        throw new BadRequestException(
+          'ثبت Variant فقط برای پارچه و لباس آماده مجاز است.',
+        );
+      }
+
+      // بررسی نام تکراری محصول
       const existingProduct = await productRepository
         .createQueryBuilder('product')
         .where('product.shopId = :shopId', { shopId })
@@ -204,7 +216,7 @@ export class ProductsService {
         );
       }
 
-      // ساخت محصول
+      // ذخیره محصول
       const product = productRepository.create({
         shopId,
         categoryId: category.id,
@@ -216,7 +228,199 @@ export class ProductsService {
         isActive: true,
       });
 
-      return productRepository.save(product);
+      const savedProduct = await productRepository.save(product);
+
+      // اگر Variant ارسال نشده باشد
+      if (variants.length === 0) {
+        savedProduct.variants = [];
+        return savedProduct;
+      }
+
+      const newVariants: ProductVariant[] = [];
+
+      // ==========================================
+      // FABRIC VARIANTS
+      // ==========================================
+      if (dto.productType === ProductType.FABRIC) {
+        const seenFabricVariants = new Set<string>();
+
+        for (const item of variants) {
+          const fabricType = item.fabricType?.trim();
+
+          if (!fabricType) {
+            throw new BadRequestException(
+              'نوع پارچه برای هر Variant الزامی است.',
+            );
+          }
+
+          if (item.sizeIds !== undefined) {
+            throw new BadRequestException(
+              'ارسال سایز برای Variant پارچه مجاز نیست.',
+            );
+          }
+
+          if (item.colorId) {
+            validateIds({ colorId: item.colorId });
+            await this.validateColorAccess(
+              colorRepository,
+              item.colorId,
+              shopId,
+            );
+          }
+
+          const widthCm =
+            item.widthCm !== undefined ? String(item.widthCm) : null;
+
+          const duplicateKey = [
+            fabricType.toLowerCase(),
+            item.colorId ?? 'null',
+            widthCm === null ? 'null' : String(Number(widthCm)),
+          ].join('|');
+
+          if (seenFabricVariants.has(duplicateKey)) {
+            continue;
+          }
+
+          seenFabricVariants.add(duplicateKey);
+
+          let code = '';
+          let isUnique = false;
+
+          for (let attempt = 0; attempt < 10; attempt++) {
+            code = `VAR-${randomBytes(6).toString('hex').toUpperCase()}`;
+
+            if (!(await variantRepository.exists({ where: { code } }))) {
+              isUnique = true;
+              break;
+            }
+          }
+
+          if (!isUnique) {
+            throw new ConflictException(
+              'تولید کد یکتا برای مشخصات محصول موفق نشد.',
+            );
+          }
+
+          newVariants.push(
+            variantRepository.create({
+              productId: savedProduct.id,
+              fabricType,
+              colorId: item.colorId ?? null,
+              widthCm,
+              sizeId: null,
+              code,
+              isActive: true,
+            }),
+          );
+        }
+      }
+
+      // ==========================================
+      // FINISHED CLOTHING VARIANTS
+      // ==========================================
+      if (dto.productType === ProductType.FINISHED_CLOTHING) {
+        const seenCombinations = new Set<string>();
+        const allSizeIds = new Set<string>();
+
+        for (const item of variants) {
+          if (!item.colorId) {
+            throw new BadRequestException(
+              'انتخاب رنگ برای Variant لباس آماده الزامی است.',
+            );
+          }
+
+          if (!item.sizeIds || item.sizeIds.length === 0) {
+            throw new BadRequestException(
+              'انتخاب حداقل یک سایز برای هر رنگ الزامی است.',
+            );
+          }
+
+          if (item.fabricType !== undefined || item.widthCm !== undefined) {
+            throw new BadRequestException(
+              'نوع و عرض پارچه برای Variant لباس آماده مجاز نیست.',
+            );
+          }
+
+          validateIds({ colorId: item.colorId });
+
+          await this.validateColorAccess(colorRepository, item.colorId, shopId);
+
+          const uniqueSizeIds = [...new Set(item.sizeIds)];
+
+          for (const sizeId of uniqueSizeIds) {
+            validateIds({ sizeId });
+            allSizeIds.add(sizeId);
+          }
+
+          for (const sizeId of uniqueSizeIds) {
+            const combinationKey = `${item.colorId}|${sizeId}`;
+
+            if (seenCombinations.has(combinationKey)) {
+              continue;
+            }
+
+            seenCombinations.add(combinationKey);
+
+            let code = '';
+            let isUnique = false;
+
+            for (let attempt = 0; attempt < 10; attempt++) {
+              code = `VAR-${randomBytes(6).toString('hex').toUpperCase()}`;
+
+              if (!(await variantRepository.exists({ where: { code } }))) {
+                isUnique = true;
+                break;
+              }
+            }
+
+            if (!isUnique) {
+              throw new ConflictException(
+                'تولید کد یکتا برای مشخصات محصول موفق نشد.',
+              );
+            }
+
+            newVariants.push(
+              variantRepository.create({
+                productId: savedProduct.id,
+                fabricType: null,
+                colorId: item.colorId,
+                widthCm: null,
+                sizeId,
+                code,
+                isActive: true,
+              }),
+            );
+          }
+        }
+
+        // بررسی فعال بودن سایزها و تعلق آن‌ها به همین دوکان
+        const sizes = await sizeRepository
+          .createQueryBuilder('size')
+          .where('size.id IN (:...sizeIds)', {
+            sizeIds: [...allSizeIds],
+          })
+          .andWhere('size.isActive = :isActive', {
+            isActive: true,
+          })
+          .andWhere('size.shopId = :shopId', {
+            shopId,
+          })
+          .getMany();
+
+        if (sizes.length !== allSizeIds.size) {
+          throw new BadRequestException(
+            'یکی از سایزهای انتخاب‌شده غیرفعال است یا متعلق به این دوکان نیست.',
+          );
+        }
+      }
+
+      // ذخیره تمام Variantها در همان Transaction
+      const savedVariants =
+        newVariants.length > 0 ? await variantRepository.save(newVariants) : [];
+
+      savedProduct.variants = savedVariants;
+
+      return savedProduct;
     });
   }
 
@@ -245,6 +449,10 @@ export class ProductsService {
       relations: {
         category: true,
         baseUnit: true,
+        variants: {
+          color: true,
+          size: true,
+        },
       },
       select: {
         id: true,
@@ -303,6 +511,10 @@ export class ProductsService {
       relations: {
         category: true,
         baseUnit: true,
+        variants: {
+          color: true,
+          size: true,
+        },
       },
       select: {
         id: true,
@@ -889,5 +1101,109 @@ export class ProductsService {
         updatedAt: variant.updatedAt,
       })),
     };
+  }
+
+  async remove(
+    userId: string,
+    shopId: string,
+    productId: string,
+  ): Promise<{ message: string }> {
+    validateIds({
+      userId,
+      shopId,
+      productId,
+    });
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const productRepository = manager.getRepository(Product);
+
+      // پیدا کردن محصول و قفل‌کردن رکورد برای جلوگیری از حذف هم‌زمان
+      const product = await productRepository
+        .createQueryBuilder('product')
+        .setLock('pessimistic_write')
+        .where('product.id = :productId', { productId })
+        .andWhere('product.shopId = :shopId', { shopId })
+        .getOne();
+
+      if (!product) {
+        throw new NotFoundException('محصول مورد نظر یافت نشد.');
+      }
+
+      // بررسی سابقه خرید
+      const purchaseItems = await manager.query(
+        `
+      SELECT 1
+      FROM "purchase_items"
+      WHERE "product_id" = $1
+      LIMIT 1
+      `,
+        [productId],
+      );
+
+      if (purchaseItems.length > 0) {
+        throw new ConflictException(
+          'این محصول در سابقه خرید استفاده شده است و حذف آن امکان‌پذیر نیست.',
+        );
+      }
+
+      // بررسی سابقه تراکنش انبار
+      const inventoryTransactions = await manager.query(
+        `
+      SELECT 1
+      FROM "inventory_transactions"
+      WHERE "product_id" = $1
+      LIMIT 1
+      `,
+        [productId],
+      );
+
+      if (inventoryTransactions.length > 0) {
+        throw new ConflictException(
+          'این محصول دارای سابقه تراکنش انبار است و حذف آن امکان‌پذیر نیست.',
+        );
+      }
+
+      // بررسی موجودی بیشتر از صفر
+      const positiveInventories = await manager.query(
+        `
+      SELECT 1
+      FROM "inventories"
+      WHERE "product_id" = $1
+      AND "quantity" > 0
+      LIMIT 1
+      `,
+        [productId],
+      );
+
+      if (positiveInventories.length > 0) {
+        throw new ConflictException(
+          'این محصول دارای موجودی است و تا زمان صفر شدن موجودی حذف نمی‌شود.',
+        );
+      }
+
+      // حذف رکوردهای موجودی صفر
+      await manager.query(
+        `
+      DELETE FROM "inventories"
+      WHERE "product_id" = $1
+      AND "quantity" = 0
+      `,
+        [productId],
+      );
+
+      // حذف Variantها
+      await manager.getRepository(ProductVariant).delete({
+        productId,
+      });
+
+      // حذف محصول
+      await productRepository.remove(product);
+
+      return {
+        message: 'محصول و مشخصات وابسته به آن با موفقیت حذف شدند.',
+      };
+    });
   }
 }

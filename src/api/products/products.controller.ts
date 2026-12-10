@@ -157,4 +157,15 @@ export class ProductsController {
   ) {
     return this.productsService.findAllVariants(req.user.id, shopId, productId);
   }
+
+  @Delete(':productId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('products.delete')
+  remove(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('productId') productId: string,
+  ) {
+    return this.productsService.remove(req.user.id, shopId, productId);
+  }
 }

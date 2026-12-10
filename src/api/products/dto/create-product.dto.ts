@@ -1,13 +1,19 @@
+
 import {
   IsString,
   IsEnum,
   IsOptional,
+  IsArray,
+  ValidateNested,
   MinLength,
   MaxLength,
   Matches,
 } from 'class-validator';
 
+import { Type } from 'class-transformer';
+
 import { ProductType } from '../enums/product-type.enum';
+import { CreateProductVariantInputDto } from './create-product-variant-input.dto';
 
 export class CreateProductDto {
   @IsEnum(ProductType, {
@@ -23,7 +29,6 @@ export class CreateProductDto {
   })
   categoryId!: string;
 
-  // واحد پایه؛ فقط برای خرج‌کار الزامی است
   @IsOptional()
   @IsString({
     message: 'شناسه واحد اندازه‌گیری باید به‌صورت متن ارسال شود.',
@@ -49,4 +54,13 @@ export class CreateProductDto {
     message: 'توضیحات محصول باید به‌صورت متن وارد شود.',
   })
   description?: string;
+
+  // مشخصات اختیاری Variantها
+  @IsOptional()
+  @IsArray({
+    message: 'مشخصات تنوع محصولات باید به‌صورت آرایه ارسال شود.',
+  })
+  @ValidateNested({ each: true })
+  @Type(() => CreateProductVariantInputDto)
+  variants?: CreateProductVariantInputDto[];
 }
