@@ -60,7 +60,7 @@ export class SuppliersService {
     return await this.supplierRepository.find({
       where: {
         shopId: shopID,
-        isActive: userRole === SystemRole.OWNER ||userRole === SystemRole.EMPLOYEE ? undefined : true,
+        isActive: userRole === SystemRole.OWNER || userRole === SystemRole.EMPLOYEE ? undefined : true,
         ...(category && { category }),
       },
       order: {

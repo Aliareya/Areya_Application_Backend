@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsWhere, Repository } from 'typeorm';
 
 import { Warehouse } from './entities/warehouse.entity';
 
@@ -99,33 +99,21 @@ export class WarehousesService {
     return this.warehouseRepository.save(warehouse);
   }
 
-  async getAll(userId: string, shopId: string): Promise<Warehouse[]> {
-    validateIds({ userId, shopId });
+  async getAll(userId: string, shopId: string, warehouseType?: WarehouseType) {
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
-    const warehouses = await this.warehouseRepository.find({
-      where: {
-        shopId,
-      },
-      select: {
-        id: true,
-        shopId: true,
-        warehouseType: true,
-        name: true,
-        code: true,
-        address: true,
-        description: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+    const where: FindOptionsWhere<Warehouse> = {
+      shopId,
+      ...(warehouseType && { warehouseType }),
+    };
+
+    return this.warehouseRepository.find({
+      where,
       order: {
         createdAt: 'DESC',
       },
     });
-
-    return warehouses;
   }
 
   async getOne(

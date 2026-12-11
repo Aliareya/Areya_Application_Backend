@@ -10,6 +10,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Query,
 } from '@nestjs/common';
 
 import { PurchasesService } from './purchases.service';
@@ -25,6 +26,7 @@ import { SystemRole } from '../users/entities/user.entity';
 import { Permissions } from '../../common/decorator/permissions.decorator';
 import { CreatePurchasePaymentDto } from './dto/create-purchase-payment.dto';
 import { UpdatePurchasePaymentDto } from './dto/update-purchase-payment.dto';
+import { PaginationDto } from '../../common/dto/pagination.dto';
 
 @Controller('shops/:shopId/purchases')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -47,8 +49,12 @@ export class PurchasesController {
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('purchases.read')
-  findAll(@Req() req: any, @Param('shopId') shopId: string) {
-    return this.purchasesService.findAll(req.user.id, shopId);
+  findAll(
+    @Req() req: any,
+    @Param('shopId') shopId: string,
+    @Query() paginationDto: PaginationDto,
+  ) {
+    return this.purchasesService.findAll(req.user.id, shopId, paginationDto);
   }
 
   // مشاهده پرداخت‌های یک خرید

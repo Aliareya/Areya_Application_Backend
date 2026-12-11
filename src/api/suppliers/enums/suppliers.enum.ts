@@ -1,5 +1,5 @@
 export enum SupplierCategory {
   FABRIC = 'fabric',
-  KHARJKAR = 'kharjkar',
+  TRIM = 'trim',
   OTHER = 'other',
 }

@@ -38,6 +38,8 @@ import { CreatePurchasePaymentDto } from './dto/create-purchase-payment.dto';
 import { InventoryReferenceType } from '../inventory/enums/inventory.enum';
 import { InventoryService } from '../inventory/inventory.service';
 import { UpdatePurchasePaymentDto } from './dto/update-purchase-payment.dto';
+import { SupplierCategory } from '../suppliers/enums/suppliers.enum';
+import { PaginationDto } from '../../common/dto/pagination.dto';
 
 @Injectable()
 export class PurchasesService {
@@ -110,17 +112,23 @@ export class PurchasesService {
       }
 
       // 3. بررسی تأمین‌کننده
+      const expectedSupplierCategory =
+        purchaseType === PurchaseType.FABRIC
+          ? SupplierCategory.FABRIC
+          : SupplierCategory.TRIM;
+
       const supplier = await supplierRepository.findOne({
         where: {
           id: supplierId,
           shopId,
           isActive: true,
+          category: expectedSupplierCategory,
         },
       });
 
       if (!supplier) {
         throw new NotFoundException(
-          'تأمین‌کننده مورد نظر پیدا نشد یا غیرفعال است.',
+          'تأمین‌کننده فعال با دسته‌بندی متناسب با نوع خرید پیدا نشد.',
         );
       }
 
@@ -532,21 +540,37 @@ export class PurchasesService {
     };
   }
 
-  async findAll(userId: string, shopId: string) {
+  async findAll(userId: string, shopId: string, paginationDto: PaginationDto) {
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
-    const purchases = await this.purchaseRepository.find({
+    const page = paginationDto.page ?? 1;
+    const limit = paginationDto.limit ?? 10;
+
+    const [purchases, total] = await this.purchaseRepository.findAndCount({
       where: { shopId },
       relations: {
         supplier: true,
         warehouse: true,
+        payments:true
       },
       order: {
         createdAt: 'DESC',
       },
+      skip: (page - 1) * limit,
+      take: limit,
     });
 
-    return purchases;
+    return {
+      data: purchases,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+        hasNextPage: page * limit < total,
+        hasPreviousPage: page > 1,
+      },
+    };
   }
 
   async cancel(userId: string, shopId: string, purchaseId: string) {
