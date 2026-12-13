@@ -100,7 +100,6 @@ export class WarehousesService {
   }
 
   async getAll(userId: string, shopId: string, warehouseType?: WarehouseType) {
-
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
     const where: FindOptionsWhere<Warehouse> = {
@@ -116,39 +115,141 @@ export class WarehousesService {
     });
   }
 
-  async getOne(
-    userId: string,
-    shopId: string,
-    warehouseId: string,
-  ): Promise<Warehouse> {
-    validateIds({ userId, shopId, warehouseId });
+  async getOne(userId: string, shopId: string, warehouseId: string) {
+    // 1. Validate IDs
+    validateIds({
+      userId,
+      shopId,
+      warehouseId,
+    });
 
+    // 2. Validate user access
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
+    // 3. Get warehouse with inventory relations
     const warehouse = await this.warehouseRepository.findOne({
       where: {
         id: warehouseId,
         shopId,
       },
-      select: {
-        id: true,
-        shopId: true,
-        warehouseType: true,
-        name: true,
-        code: true,
-        address: true,
-        description: true,
-        isActive: true,
-        createdAt: true,
-        updatedAt: true,
+      relations: {
+        inventories: {
+          product: {
+            category: true,
+          },
+          variant: {
+            color: true,
+            size: true,
+          },
+          unit: true,
+        },
       },
     });
 
+    // 4. Check warehouse existence
     if (!warehouse) {
       throw new NotFoundException('انبار مورد نظر یافت نشد.');
     }
 
-    return warehouse;
+    // 5. Format inventory data
+    const inventory = warehouse.inventories.map((item) => ({
+      id: item.id,
+
+      product: {
+        id: item.product.id,
+        name: item.product.name,
+        code: item.product.code,
+        type: item.product.productType,
+
+        category: item.product.category
+          ? {
+              id: item.product.category.id,
+              name: item.product.category.name,
+            }
+          : null,
+      },
+
+      variant: item.variant
+        ? {
+            id: item.variant.id,
+            code: item.variant.code,
+
+            fabricType: item.variant.fabricType ?? null,
+
+            widthCm:
+              item.variant.widthCm !== null &&
+              item.variant.widthCm !== undefined
+                ? Number(item.variant.widthCm)
+                : null,
+
+            color: item.variant.color
+              ? {
+                  id: item.variant.color.id,
+                  name: item.variant.color.name,
+                  hex: item.variant.color.code,
+                }
+              : null,
+
+            size: item.variant.size
+              ? {
+                  id: item.variant.size.id,
+                  name: item.variant.size.name,
+                  measurements: item.variant.size.measurements,
+                }
+              : null,
+          }
+        : null,
+
+      stock: {
+        quantity: item.quantity,
+
+        unit: {
+          id: item.unit.id,
+          name: item.unit.name,
+          symbol: item.unit.symbol,
+          category: item.unit.category,
+        },
+      },
+
+      updatedAt: item.updatedAt,
+    }));
+
+    // 6. Calculate warehouse summary
+    const summary = {
+      totalProducts: new Set(
+        warehouse.inventories.map((item) => item.productId),
+      ).size,
+
+      totalVariants: new Set(
+        warehouse.inventories
+          .filter((item) => item.variantId !== null)
+          .map((item) => item.variantId),
+      ).size,
+
+      totalInventoryItems: warehouse.inventories.length,
+    };
+
+    // 7. Return formatted response
+    return {
+      success: true,
+
+      warehouse: {
+        id: warehouse.id,
+        shopId: warehouse.shopId,
+        name: warehouse.name,
+        code: warehouse.code,
+        type: warehouse.warehouseType,
+        address: warehouse.address,
+        description: warehouse.description,
+        isActive: warehouse.isActive,
+        createdAt: warehouse.createdAt,
+        updatedAt: warehouse.updatedAt,
+      },
+
+      summary,
+
+      inventory,
+    };
   }
 
   async update(

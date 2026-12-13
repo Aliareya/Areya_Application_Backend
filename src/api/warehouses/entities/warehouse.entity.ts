@@ -7,10 +7,12 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Unique,
+  OneToMany,
 } from 'typeorm';
 
 import { Shop } from '../../shops/entities/shop.entity';
 import { WarehouseType } from '../enums/warehouse-type.enum';
+import { Inventory } from '../../../api/inventory/entities/inventory.entity';
 
 @Entity('warehouses')
 @Unique('UQ_warehouses_shop_name', ['shopId', 'name'])
@@ -33,6 +35,9 @@ export class Warehouse {
     foreignKeyConstraintName: 'FK_warehouses_shop',
   })
   shop!: Shop;
+
+  @OneToMany(() => Inventory, (inventory) => inventory.warehouse)
+inventories!: Inventory[];
 
   // نوع انبار
   @Column({

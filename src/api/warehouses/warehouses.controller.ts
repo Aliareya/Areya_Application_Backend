@@ -40,6 +40,8 @@ export class WarehousesController {
   }
 
   @Get()
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('warehouses.read')
   getAll(
     @Req() req,
     @Param('shopId') shopId: string,
@@ -48,7 +50,6 @@ export class WarehousesController {
     return this.warehousesService.getAll(req.user.id, shopId, warehouseType);
   }
 
-  // دریافت جزئیات یک انبار
   @Get(':warehouseId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
   @Permissions('warehouses.read')

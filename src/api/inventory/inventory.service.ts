@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, EntityManager } from 'typeorm';
+import { Repository, EntityManager, In } from 'typeorm';
 
 import { Inventory } from './entities/inventory.entity';
 import { InventoryTransaction } from './entities/inventory-transaction.entity';
@@ -27,6 +27,7 @@ import {
   InventoryReferenceType,
   InventoryTransactionType,
 } from './enums/inventory.enum';
+import { InventoryHistoryQueryDto } from './dto/inventory-history-query.dto';
 
 // اطلاعات مورد نیاز برای افزایش موجودی
 export interface AddStockParams {
@@ -168,10 +169,57 @@ export class InventoryService {
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
-    const [data, total] = await this.inventoryRepository.findAndCount({
+    // اعتبارسنجی صفحه‌بندی
+    if (
+      !Number.isInteger(page) ||
+      !Number.isInteger(limit) ||
+      page < 1 ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      throw new BadRequestException('اطلاعات صفحه‌بندی معتبر نیست.');
+    }
+
+    // دریافت تعداد محصولات موجود در انبار
+    const productQuery = this.inventoryRepository
+      .createQueryBuilder('inventory')
+      .select('inventory.productId', 'productId')
+      .addSelect('MAX(inventory.createdAt)', 'lastUpdated')
+      .where('inventory.shopId = :shopId', { shopId })
+      .andWhere('inventory.warehouseId = :warehouseId', { warehouseId })
+      .groupBy('inventory.productId')
+      .orderBy('MAX(inventory.createdAt)', 'DESC')
+      .addOrderBy('inventory.productId', 'DESC');
+
+    const total = await productQuery.getCount();
+
+    // دریافت شناسه محصولات صفحه فعلی
+    const productRows = await productQuery
+      .clone()
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getRawMany();
+
+    const productIds = productRows.map((row) => String(row.productId));
+
+    if (!productIds.length) {
+      return {
+        data: [],
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    }
+
+    // دریافت تمام موجودی‌های محصولات صفحه فعلی
+    const inventories = await this.inventoryRepository.find({
       where: {
         shopId,
         warehouseId,
+        productId: In(productIds),
       },
 
       relations: {
@@ -193,13 +241,122 @@ export class InventoryService {
       order: {
         createdAt: 'DESC',
       },
-
-      skip: (page - 1) * limit,
-      take: limit,
     });
+
+    // گروه‌بندی موجودی‌ها بر اساس محصول
+    const groupedProducts = new Map<string, any>();
+
+    for (const inventory of inventories) {
+      const productId = inventory.productId;
+
+      if (!groupedProducts.has(productId)) {
+        groupedProducts.set(productId, {
+          product: inventory.product,
+
+          warehouse: inventory.warehouse,
+
+          unit: inventory.unit,
+
+          totalQuantity: 0n,
+
+          variants: [],
+        });
+      }
+
+      const group = groupedProducts.get(productId);
+
+      // محاسبه دقیق مجموع موجودی
+      group.totalQuantity += this.toScaledInteger(inventory.quantity, 3);
+
+      // افزودن موجودی مستقل هر گونه
+      group.variants.push({
+        inventoryId: inventory.id,
+
+        variantId: inventory.variantId,
+
+        quantity: inventory.quantity,
+
+        color: inventory.variant?.color
+          ? {
+              id: inventory.variant.color.id,
+              name: inventory.variant.color.name,
+              code: inventory.variant.color.code,
+            }
+          : null,
+
+        size: inventory.variant?.size
+          ? {
+              id: inventory.variant.size.id,
+              name: inventory.variant.size.name,
+            }
+          : null,
+
+        fabricType: inventory.variant?.fabricType ?? null,
+
+        widthCm: inventory.variant?.widthCm ?? null,
+
+        variantCode: inventory.variant?.code ?? null,
+      });
+    }
+
+    // تبدیل Map به آرایه و حفظ ترتیب صفحه‌بندی
+    const data = productIds
+      .map((productId) => {
+        const group = groupedProducts.get(productId);
+
+        if (!group) return null;
+
+        return {
+          product: {
+            id: group.product.id,
+            productType: group.product.productType,
+            name: group.product.name,
+            code: group.product.code,
+            description: group.product.description,
+            isActive: group.product.isActive,
+            createdAt: group.product.createdAt,
+            updatedAt: group.product.updatedAt,
+
+            category: group.product.category
+              ? {
+                  id: group.product.category.id,
+                  name: group.product.category.name,
+                }
+              : null,
+
+            baseUnit: group.product.baseUnit
+              ? {
+                  id: group.product.baseUnit.id,
+                  name: group.product.baseUnit.name,
+                  symbol: group.product.baseUnit.symbol,
+                }
+              : null,
+          },
+
+          warehouse: {
+            id: group.warehouse.id,
+            name: group.warehouse.name,
+            code: group.warehouse.code,
+          },
+
+          unit: group.unit
+            ? {
+                id: group.unit.id,
+                name: group.unit.name,
+                symbol: group.unit.symbol,
+              }
+            : null,
+
+          totalQuantity: this.fromScaledInteger(group.totalQuantity, 3),
+
+          variants: group.variants,
+        };
+      })
+      .filter(Boolean);
 
     return {
       data,
+
       pagination: {
         total,
         page,
@@ -226,7 +383,6 @@ export class InventoryService {
 
       relations: {
         warehouse: true,
-
         product: {
           category: true,
           baseUnit: true,
@@ -252,13 +408,22 @@ export class InventoryService {
   // دریافت تاریخچه تراکنش‌های یک دکان
   // =========================================
 
-  async getTransactions(userId: string, shopId: string) {
+  async getTransactions(userId: string, shopId: string, warehouseId?: string) {
     this.validateIds(userId, shopId);
+
+    if (warehouseId) {
+      this.validateIds(warehouseId);
+    }
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
+    const where = {
+      shopId,
+      ...(warehouseId && { warehouseId }),
+    };
+
     return this.transactionRepository.find({
-      where: { shopId },
+      where,
 
       relations: {
         warehouse: true,
@@ -1044,7 +1209,7 @@ export class InventoryService {
 
     await this.accessControlService.validateUserShopAccess(userId, shopId);
 
-    return this.inventoryRepository.find({
+    const inventories = await this.inventoryRepository.find({
       where: {
         shopId,
         warehouseId,
@@ -1053,17 +1218,14 @@ export class InventoryService {
 
       relations: {
         warehouse: true,
-
         product: {
           category: true,
           baseUnit: true,
         },
-
         variant: {
           color: true,
           size: true,
         },
-
         unit: true,
       },
 
@@ -1071,5 +1233,367 @@ export class InventoryService {
         createdAt: 'DESC',
       },
     });
+
+    if (!inventories.length) {
+      throw new NotFoundException(
+        'موجودی این محصول در انبار مورد نظر یافت نشد.',
+      );
+    }
+
+    const first = inventories[0];
+
+    let totalQuantity = 0n;
+
+    const variants = inventories.map((inventory) => {
+      totalQuantity += this.toScaledInteger(inventory.quantity, 3);
+
+      return {
+        inventoryId: inventory.id,
+        variantId: inventory.variantId,
+        quantity: inventory.quantity,
+
+        color: inventory.variant?.color
+          ? {
+              id: inventory.variant.color.id,
+              name: inventory.variant.color.name,
+              code: inventory.variant.color.code,
+            }
+          : null,
+
+        size: inventory.variant?.size
+          ? {
+              id: inventory.variant.size.id,
+              name: inventory.variant.size.name,
+            }
+          : null,
+
+        fabricType: inventory.variant?.fabricType ?? null,
+        widthCm: inventory.variant?.widthCm ?? null,
+        variantCode: inventory.variant?.code ?? null,
+      };
+    });
+
+    return {
+      product: {
+        id: first.product.id,
+        productType: first.product.productType,
+        name: first.product.name,
+        code: first.product.code,
+        description: first.product.description,
+        isActive: first.product.isActive,
+        createdAt: first.product.createdAt,
+        updatedAt: first.product.updatedAt,
+
+        category: first.product.category
+          ? {
+              id: first.product.category.id,
+              name: first.product.category.name,
+            }
+          : null,
+
+        baseUnit: first.product.baseUnit
+          ? {
+              id: first.product.baseUnit.id,
+              name: first.product.baseUnit.name,
+              symbol: first.product.baseUnit.symbol,
+            }
+          : null,
+      },
+
+      warehouse: {
+        id: first.warehouse.id,
+        name: first.warehouse.name,
+        code: first.warehouse.code,
+      },
+
+      unit: first.unit
+        ? {
+            id: first.unit.id,
+            name: first.unit.name,
+            symbol: first.unit.symbol,
+          }
+        : null,
+
+      totalQuantity: this.fromScaledInteger(totalQuantity, 3),
+
+      variants,
+    };
+  }
+
+  // =========================================
+  // تاریخچه ورود و خروج یک محصول در یک انبار
+  // =========================================
+
+  async getProductHistory(
+    userId: string,
+    shopId: string,
+    warehouseId: string,
+    productId: string,
+    query: InventoryHistoryQueryDto,
+  ) {
+    // 1. بررسی شناسه‌ها
+    this.validateIds(userId, shopId, warehouseId, productId);
+
+    if (query.variantId) {
+      this.validateIds(query.variantId);
+    }
+
+    // 2. بررسی دسترسی کاربر
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    // 3. دریافت Repositoryها
+    const warehouseRepository =
+      this.inventoryRepository.manager.getRepository(Warehouse);
+
+    const productRepository =
+      this.inventoryRepository.manager.getRepository(Product);
+
+    const variantRepository =
+      this.inventoryRepository.manager.getRepository(ProductVariant);
+
+    // 4. بررسی وجود انبار
+    const warehouse = await warehouseRepository.findOne({
+      where: {
+        id: warehouseId,
+        shopId,
+      },
+    });
+
+    if (!warehouse) {
+      throw new NotFoundException('انبار مورد نظر یافت نشد.');
+    }
+
+    // 5. بررسی وجود محصول
+    const product = await productRepository.findOne({
+      where: {
+        id: productId,
+        shopId,
+      },
+      relations: {
+        category: true,
+        baseUnit: true,
+      },
+    });
+
+    if (!product) {
+      throw new NotFoundException('محصول مورد نظر یافت نشد.');
+    }
+
+    // 6. بررسی واریانت
+    if (query.variantId) {
+      const variant = await variantRepository.findOne({
+        where: {
+          id: query.variantId,
+          productId,
+        },
+      });
+
+      if (!variant) {
+        throw new NotFoundException('واریانت مورد نظر یافت نشد.');
+      }
+    }
+
+    // 7. ساخت شرط مشترک تاریخچه
+    const historyQuery = this.transactionRepository
+      .createQueryBuilder('transaction')
+      .where('transaction.shopId = :shopId', { shopId })
+      .andWhere('transaction.warehouseId = :warehouseId', {
+        warehouseId,
+      })
+      .andWhere('transaction.productId = :productId', {
+        productId,
+      });
+
+    // فیلتر واریانت
+    if (query.variantId) {
+      historyQuery.andWhere('transaction.variantId = :variantId', {
+        variantId: query.variantId,
+      });
+    }
+
+    // 8. محاسبه مجموع ورود و خروج
+    const totals = await historyQuery
+      .clone()
+      .select(
+        `COALESCE(
+        SUM(
+          CASE
+            WHEN transaction.transactionType = :inType
+            THEN transaction.quantity
+            ELSE 0
+          END
+        ), 0
+      )`,
+        'totalIn',
+      )
+      .addSelect(
+        `COALESCE(
+        SUM(
+          CASE
+            WHEN transaction.transactionType = :outType
+            THEN transaction.quantity
+            ELSE 0
+          END
+        ), 0
+      )`,
+        'totalOut',
+      )
+      .setParameters({
+        inType: InventoryTransactionType.IN,
+        outType: InventoryTransactionType.OUT,
+      })
+      .getRawOne();
+
+    // 9. محاسبه موجودی فعلی
+    const stockQuery = this.inventoryRepository
+      .createQueryBuilder('inventory')
+      .where('inventory.shopId = :shopId', { shopId })
+      .andWhere('inventory.warehouseId = :warehouseId', {
+        warehouseId,
+      })
+      .andWhere('inventory.productId = :productId', {
+        productId,
+      });
+
+    if (query.variantId) {
+      stockQuery.andWhere('inventory.variantId = :variantId', {
+        variantId: query.variantId,
+      });
+    }
+
+    const stockResult = await stockQuery
+      .select('COALESCE(SUM(inventory.quantity), 0)', 'currentStock')
+      .getRawOne();
+
+    // 10. فیلتر نوع تراکنش
+    if (query.type) {
+      historyQuery.andWhere('transaction.transactionType = :type', {
+        type: query.type,
+      });
+    }
+
+    // 11. دریافت تاریخچه با صفحه‌بندی
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+
+    const [transactions, total] = await historyQuery
+      .leftJoinAndSelect('transaction.unit', 'unit')
+      .leftJoinAndSelect('transaction.creator', 'creator')
+      .leftJoinAndSelect('transaction.variant', 'variant')
+      .leftJoinAndSelect('variant.color', 'color')
+      .leftJoinAndSelect('variant.size', 'size')
+      .orderBy('transaction.createdAt', 'DESC')
+      .addOrderBy('transaction.id', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    // 12. پاسخ نهایی
+    return {
+      success: true,
+
+      warehouse: {
+        id: warehouse.id,
+        name: warehouse.name,
+        code: warehouse.code,
+        warehouseType: warehouse.warehouseType,
+      },
+
+      product: {
+        id: product.id,
+        name: product.name,
+        code: product.code,
+        productType: product.productType,
+
+        category: product.category
+          ? {
+              id: product.category.id,
+              name: product.category.name,
+            }
+          : null,
+      },
+
+      summary: {
+        currentStock: String(stockResult.currentStock),
+        totalIn: String(totals.totalIn),
+        totalOut: String(totals.totalOut),
+
+        unit: product.baseUnit
+          ? {
+              id: product.baseUnit.id,
+              name: product.baseUnit.name,
+              symbol: product.baseUnit.symbol,
+            }
+          : null,
+      },
+
+      history: transactions.map((transaction) => ({
+        id: transaction.id,
+
+        type: transaction.transactionType,
+
+        quantity: transaction.quantity,
+
+        reference: {
+          type: transaction.referenceType,
+          id: transaction.referenceId,
+        },
+
+        notes: transaction.notes,
+
+        createdBy: transaction.createdBy,
+
+        // مشخصات کاربری که تراکنش را ثبت کرده است
+        creator: transaction.creator
+          ? {
+              id: transaction.creator.id,
+              fullName: transaction.creator.fullName,
+              phone: transaction.creator.phone,
+              email: transaction.creator.email,
+              avatar: transaction.creator.avatar,
+              systemRole: transaction.creator.systemRole,
+            }
+          : null,
+
+        createdAt: transaction.createdAt,
+
+        unit: {
+          id: transaction.unit.id,
+          name: transaction.unit.name,
+          symbol: transaction.unit.symbol,
+        },
+
+        variant: transaction.variant
+          ? {
+              id: transaction.variant.id,
+              code: transaction.variant.code,
+              fabricType: transaction.variant.fabricType,
+              widthCm: transaction.variant.widthCm,
+
+              color: transaction.variant.color
+                ? {
+                    id: transaction.variant.color.id,
+                    name: transaction.variant.color.name,
+                    hexCode: transaction.variant.color.code,
+                  }
+                : null,
+
+              size: transaction.variant.size
+                ? {
+                    id: transaction.variant.size.id,
+                    name: transaction.variant.size.name,
+                  }
+                : null,
+            }
+          : null,
+      })),
+
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 }

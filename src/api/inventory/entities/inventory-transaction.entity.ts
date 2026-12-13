@@ -19,6 +19,7 @@ import {
   InventoryReferenceType,
   InventoryTransactionType,
 } from '../enums/inventory.enum';
+import { User } from '../../../api/users/entities/user.entity';
 
 @Entity('inventory_transactions')
 @Index('IDX_inventory_transactions_shop', ['shopId'])
@@ -163,6 +164,17 @@ export class InventoryTransaction {
   // User who created the transaction
   @Column({ type: 'bigint', name: 'created_by', nullable: true })
   createdBy!: string | null;
+
+  // Creator relation
+  @ManyToOne(() => User, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({
+    name: 'created_by',
+    foreignKeyConstraintName: 'FK_inventory_transactions_created_by',
+  })
+  creator!: User | null;
 
   // Timestamp
   @CreateDateColumn({

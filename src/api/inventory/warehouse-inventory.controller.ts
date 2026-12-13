@@ -1,4 +1,3 @@
-
 import {
   Controller,
   Get,
@@ -20,13 +19,12 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { Roles } from '../../common/decorator/roles.decorator';
 import { Permissions } from '../../common/decorator/permissions.decorator';
 import { SystemRole } from '../users/entities/user.entity';
+import { InventoryHistoryQueryDto } from './dto/inventory-history-query.dto';
 
 @Controller('shops/:shopId/warehouses/:warehouseId/inventory')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class WarehouseInventoryController {
-  constructor(
-    private readonly inventoryService: InventoryService,
-  ) {}
+  constructor(private readonly inventoryService: InventoryService) {}
 
   @Get()
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
@@ -41,9 +39,7 @@ export class WarehouseInventoryController {
     limit: number,
   ) {
     if (page < 1) {
-      throw new BadRequestException(
-        'شماره صفحه باید حداقل ۱ باشد.',
-      );
+      throw new BadRequestException('شماره صفحه باید حداقل ۱ باشد.');
     }
 
     if (limit < 1 || limit > 100) {
@@ -75,6 +71,29 @@ export class WarehouseInventoryController {
       shopId,
       warehouseId,
       productId,
+    );
+  }
+
+  // =========================================
+  // تاریخچه ورود و خروج یک محصول در انبار
+  // =========================================
+
+  @Get(':productId/history')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  @Permissions('inventory.read')
+  getProductHistory(
+    @Req() req,
+    @Param('shopId') shopId: string,
+    @Param('warehouseId') warehouseId: string,
+    @Param('productId') productId: string,
+    @Query() query: InventoryHistoryQueryDto,
+  ) {
+    return this.inventoryService.getProductHistory(
+      req.user.id,
+      shopId,
+      warehouseId,
+      productId,
+      query,
     );
   }
 }
