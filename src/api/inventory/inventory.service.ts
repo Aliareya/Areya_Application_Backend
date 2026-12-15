@@ -504,7 +504,6 @@ export class InventoryService {
       notes,
     } = params;
 
-    // بررسی شناسه‌ها
     this.validateIds(
       shopId,
       warehouseId,
@@ -515,7 +514,6 @@ export class InventoryService {
       ...(variantId ? [variantId] : []),
     );
 
-    // بررسی مقدار
     if (!/^\d+(\.\d{1,3})?$/.test(quantity)) {
       throw new BadRequestException(
         'مقدار ورود باید بیشتر از صفر و حداکثر دارای سه رقم اعشار باشد.',
@@ -528,12 +526,10 @@ export class InventoryService {
       throw new BadRequestException('مقدار ورود باید بیشتر از صفر باشد.');
     }
 
-    // بررسی نوع مرجع
     if (!Object.values(InventoryReferenceType).includes(referenceType)) {
       throw new BadRequestException('نوع مرجع تراکنش معتبر نیست.');
     }
 
-    // دریافت Repositoryها از همان تراکنش دیتابیس
     const inventoryRepository = manager.getRepository(Inventory);
     const transactionRepository = manager.getRepository(InventoryTransaction);
     const warehouseRepository = manager.getRepository(Warehouse);
@@ -541,7 +537,6 @@ export class InventoryService {
     const variantRepository = manager.getRepository(ProductVariant);
     const unitRepository = manager.getRepository(Unit);
 
-    // بررسی انبار
     const warehouse = await warehouseRepository.findOne({
       where: {
         id: warehouseId,
@@ -554,8 +549,6 @@ export class InventoryService {
       throw new NotFoundException('انبار مورد نظر پیدا نشد یا غیرفعال است.');
     }
 
-    // دریافت و قفل محصول
-    // برای جلوگیری از مشکل PostgreSQL، رابطه baseUnit را اینجا Join نمی‌کنیم.
     const product = await productRepository.findOne({
       where: {
         id: productId,
@@ -576,18 +569,12 @@ export class InventoryService {
       const duplicateQuery = transactionRepository
         .createQueryBuilder('transaction')
         .where('transaction.shopId = :shopId', { shopId })
-        .andWhere('transaction.warehouseId = :warehouseId', {
-          warehouseId,
-        })
-        .andWhere('transaction.productId = :productId', {
-          productId,
-        })
+        .andWhere('transaction.warehouseId = :warehouseId', { warehouseId })
+        .andWhere('transaction.productId = :productId', { productId })
         .andWhere('transaction.referenceType = :referenceType', {
           referenceType,
         })
-        .andWhere('transaction.referenceId = :referenceId', {
-          referenceId,
-        })
+        .andWhere('transaction.referenceId = :referenceId', { referenceId })
         .andWhere('transaction.transactionType = :transactionType', {
           transactionType: InventoryTransactionType.IN,
         });
@@ -609,12 +596,10 @@ export class InventoryService {
       }
     }
 
-    // اقلام ضروری موجودی ندارند
     if (product.productType === ProductType.ESSENTIAL) {
       throw new BadRequestException('برای اقلام ضروری ثبت موجودی مجاز نیست.');
     }
 
-    // بررسی نوع انبار متناسب با نوع محصول
     const expectedWarehouseType: Record<string, WarehouseType> = {
       [ProductType.FABRIC]: WarehouseType.FABRIC,
       [ProductType.TRIM]: WarehouseType.TRIM,
@@ -627,12 +612,10 @@ export class InventoryService {
       throw new BadRequestException('نوع انبار با نوع محصول مطابقت ندارد.');
     }
 
-    // بررسی واحد اصلی محصول
     if (!product.baseUnitId) {
       throw new BadRequestException('واحد اصلی محصول مشخص نشده است.');
     }
 
-    // دریافت جداگانه واحد اصلی محصول
     const baseUnit = await unitRepository.findOne({
       where: {
         id: product.baseUnitId,
@@ -641,12 +624,9 @@ export class InventoryService {
     });
 
     if (!baseUnit) {
-      throw new BadRequestException(
-        'واحد اصلی محصول مشخص نشده یا غیرفعال است.',
-      );
+      throw new NotFoundException('واحد اصلی محصول مشخص نشده یا غیرفعال است.');
     }
 
-    // بررسی Variant
     let variant: ProductVariant | null = null;
 
     if (product.productType === ProductType.FINISHED_CLOTHING && !variantId) {
@@ -677,7 +657,6 @@ export class InventoryService {
       }
     }
 
-    // بررسی ساختار Variant پارچه
     if (
       product.productType === ProductType.FABRIC &&
       variant &&
@@ -686,16 +665,15 @@ export class InventoryService {
       throw new BadRequestException('مشخصات پارچه انتخاب‌شده معتبر نیست.');
     }
 
-    // بررسی ساختار Variant لباس آماده
+    // بررسی مشخصات لباس آماده
     if (
       product.productType === ProductType.FINISHED_CLOTHING &&
       variant &&
-      (!variant.colorId || !variant.sizeId || variant.fabricType !== null)
+      (!variant.colorId || !variant.sizeId || variant.fabricType != null)
     ) {
       throw new BadRequestException('مشخصات لباس باید شامل رنگ و سایز باشد.');
     }
 
-    // بررسی واحد واردشده
     const enteredUnit = await unitRepository.findOne({
       where: {
         id: unitId,
@@ -707,7 +685,6 @@ export class InventoryService {
       throw new NotFoundException('واحد اندازه‌گیری پیدا نشد یا غیرفعال است.');
     }
 
-    // بررسی دسته‌بندی واحدها
     if (product.productType === ProductType.FABRIC) {
       if (
         enteredUnit.category !== UnitCategory.FABRIC ||
@@ -739,7 +716,6 @@ export class InventoryService {
       }
     }
 
-    // بررسی امکان تبدیل واحد
     const lengthSymbols = ['yard', 'm', 'cm'];
 
     const sameUnit = enteredUnit.id === baseUnit.id;
@@ -748,7 +724,6 @@ export class InventoryService {
       lengthSymbols.includes(enteredUnit.symbol) &&
       lengthSymbols.includes(baseUnit.symbol);
 
-    // یارد فقط برای پارچه قابل استفاده است
     if (
       product.productType === ProductType.TRIM &&
       (enteredUnit.symbol === 'yard' || baseUnit.symbol === 'yard')
@@ -762,25 +737,24 @@ export class InventoryService {
       throw new BadRequestException('تبدیل این دو واحد اندازه‌گیری مجاز نیست.');
     }
 
-    // تبدیل مقدار به واحد اصلی محصول
     const convertedQuantity = this.convertQuantity(
       quantity,
       enteredUnit.conversionFactor,
       baseUnit.conversionFactor,
     );
 
-    // پیدا کردن موجودی فعلی
+    const addedQuantity = this.toScaledInteger(convertedQuantity, 3);
+
+    if (addedQuantity <= 0n) {
+      throw new BadRequestException('مقدار ورود تبدیل‌شده معتبر نیست.');
+    }
+
+    // پیدا کردن و قفل موجودی
     const inventoryQuery = inventoryRepository
       .createQueryBuilder('inventory')
-      .where('inventory.shopId = :shopId', {
-        shopId,
-      })
-      .andWhere('inventory.warehouseId = :warehouseId', {
-        warehouseId,
-      })
-      .andWhere('inventory.productId = :productId', {
-        productId,
-      });
+      .where('inventory.shopId = :shopId', { shopId })
+      .andWhere('inventory.warehouseId = :warehouseId', { warehouseId })
+      .andWhere('inventory.productId = :productId', { productId });
 
     if (variantId) {
       inventoryQuery.andWhere('inventory.variantId = :variantId', {
@@ -790,7 +764,9 @@ export class InventoryService {
       inventoryQuery.andWhere('inventory.variantId IS NULL');
     }
 
-    const inventory = await inventoryQuery.getOne();
+    const inventory = await inventoryQuery
+      .setLock('pessimistic_write')
+      .getOne();
 
     let savedInventory: Inventory;
 
@@ -801,9 +777,7 @@ export class InventoryService {
         );
       }
 
-      // جمع دقیق مقادیر اعشاری
       const currentQuantity = this.toScaledInteger(inventory.quantity, 3);
-      const addedQuantity = this.toScaledInteger(convertedQuantity, 3);
 
       const newQuantity = currentQuantity + addedQuantity;
 
@@ -818,13 +792,15 @@ export class InventoryService {
         productId,
         variantId: variantId ?? null,
         unitId: baseUnit.id,
-        quantity: convertedQuantity,
+        quantity: this.fromScaledInteger(addedQuantity, 3),
       });
 
       savedInventory = await inventoryRepository.save(newInventory);
     }
 
     // ثبت تاریخچه ورود موجودی
+    const transactionQuantity = this.fromScaledInteger(addedQuantity, 3);
+
     const newTransaction = transactionRepository.create({
       shopId,
       warehouseId,
@@ -832,7 +808,7 @@ export class InventoryService {
       variantId: variantId ?? null,
       unitId: baseUnit.id,
       transactionType: InventoryTransactionType.IN,
-      quantity: convertedQuantity,
+      quantity: transactionQuantity,
       referenceType,
       referenceId,
       notes: notes?.trim() || null,
@@ -844,17 +820,13 @@ export class InventoryService {
     return {
       inventory: savedInventory,
       transaction: savedTransaction,
-
       enteredQuantity: quantity,
-
       enteredUnit: {
         id: enteredUnit.id,
         name: enteredUnit.name,
         symbol: enteredUnit.symbol,
       },
-
-      convertedQuantity,
-
+      convertedQuantity: transactionQuantity,
       baseUnit: {
         id: baseUnit.id,
         name: baseUnit.name,
@@ -978,9 +950,7 @@ export class InventoryService {
     });
 
     if (!baseUnit) {
-      throw new BadRequestException(
-        'واحد اصلی محصول مشخص نشده یا غیرفعال است.',
-      );
+      throw new NotFoundException('واحد اصلی محصول مشخص نشده یا غیرفعال است.');
     }
 
     // بررسی Variant
@@ -1027,7 +997,7 @@ export class InventoryService {
     if (
       product.productType === ProductType.FINISHED_CLOTHING &&
       variant &&
-      (!variant.colorId || !variant.sizeId || variant.fabricType !== null)
+      (!variant.colorId || !variant.sizeId || variant.fabricType != null)
     ) {
       throw new BadRequestException('مشخصات لباس باید شامل رنگ و سایز باشد.');
     }
@@ -1108,6 +1078,10 @@ export class InventoryService {
 
     const removedQuantity = this.toScaledInteger(convertedQuantity, 3);
 
+    if (removedQuantity <= 0n) {
+      throw new BadRequestException('مقدار خروج تبدیل‌شده معتبر نیست.');
+    }
+
     // پیدا کردن و قفل موجودی
     const inventoryQuery = inventoryRepository
       .createQueryBuilder('inventory')
@@ -1161,6 +1135,8 @@ export class InventoryService {
     });
 
     // ثبت تاریخچه خروج موجودی
+    const transactionQuantity = this.fromScaledInteger(removedQuantity, 3);
+
     const newTransaction = transactionRepository.create({
       shopId,
       warehouseId,
@@ -1168,7 +1144,7 @@ export class InventoryService {
       variantId: variantId ?? null,
       unitId: baseUnit.id,
       transactionType: InventoryTransactionType.OUT,
-      quantity: convertedQuantity,
+      quantity: transactionQuantity,
       referenceType,
       referenceId,
       notes: notes?.trim() || null,
@@ -1180,17 +1156,13 @@ export class InventoryService {
     return {
       inventory: savedInventory,
       transaction: savedTransaction,
-
       enteredQuantity: quantity,
-
       enteredUnit: {
         id: enteredUnit.id,
         name: enteredUnit.name,
         symbol: enteredUnit.symbol,
       },
-
-      convertedQuantity,
-
+      convertedQuantity: transactionQuantity,
       baseUnit: {
         id: baseUnit.id,
         name: baseUnit.name,

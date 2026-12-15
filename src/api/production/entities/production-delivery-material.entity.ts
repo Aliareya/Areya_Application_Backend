@@ -10,15 +10,15 @@ import {
   Check,
 } from 'typeorm';
 
-import { ProductionDelivery } from './production-delivery.entity';
+import { ProductionDeliveryItem } from './production-delivery-item.entity';
 import { Product } from '../../products/entities/product.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
 import { Unit } from '../../units/entities/unit.entity';
 
 @Entity('production_delivery_materials')
 @Index(
-  'IDX_production_delivery_material_delivery',
-  ['deliveryId'],
+  'IDX_production_delivery_material_item',
+  ['deliveryItemId'],
 )
 @Index(
   'IDX_production_delivery_material_product',
@@ -32,20 +32,20 @@ export class ProductionDeliveryMaterial {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;
 
-  // تحویل تولید
-  @Column({ name: 'delivery_id', type: 'bigint' })
-  deliveryId!: string;
+  // ردیف لباس مربوط به این ماده مصرفی
+  @Column({ name: 'delivery_item_id', type: 'bigint' })
+  deliveryItemId!: string;
 
   @ManyToOne(
-    () => ProductionDelivery,
-    (delivery) => delivery.materials,
+    () => ProductionDeliveryItem,
+    (item) => item.materials,
     { nullable: false, onDelete: 'RESTRICT' },
   )
   @JoinColumn({
-    name: 'delivery_id',
-    foreignKeyConstraintName: 'FK_production_delivery_material_delivery',
+    name: 'delivery_item_id',
+    foreignKeyConstraintName: 'FK_production_delivery_material_item',
   })
-  delivery!: ProductionDelivery;
+  deliveryItem!: ProductionDeliveryItem;
 
   // محصول مصرف‌شده (پارچه یا خرج‌کار)
   @Column({ name: 'product_id', type: 'bigint' })

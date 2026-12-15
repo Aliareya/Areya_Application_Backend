@@ -4,6 +4,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  OneToMany,
   JoinColumn,
   CreateDateColumn,
   Index,
@@ -12,6 +13,7 @@ import {
 } from 'typeorm';
 
 import { ProductionDelivery } from './production-delivery.entity';
+import { ProductionDeliveryMaterial } from './production-delivery-material.entity';
 import { Product } from '../../products/entities/product.entity';
 import { ProductVariant } from '../../products/entities/product-variant.entity';
 
@@ -80,10 +82,15 @@ export class ProductionDeliveryItem {
   })
   quantity!: string;
 
-  
-
   @Column({ type: 'text', nullable: true })
   notes!: string | null;
+
+  // مواد مصرف‌شده برای همین لباس
+  @OneToMany(
+    () => ProductionDeliveryMaterial,
+    (material) => material.deliveryItem,
+  )
+  materials!: ProductionDeliveryMaterial[];
 
   @CreateDateColumn({
     name: 'created_at',

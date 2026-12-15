@@ -1,3 +1,4 @@
+
 import {
   Entity,
   PrimaryGeneratedColumn,
@@ -12,11 +13,16 @@ import {
 
 import { Shop } from '../../shops/entities/shop.entity';
 import { ProductionDeliveryItem } from './production-delivery-item.entity';
-import { ProductionDeliveryMaterial } from './production-delivery-material.entity';
 
 @Entity('production_deliveries')
-@Unique('UQ_production_delivery_shop_number', ['shopId', 'deliveryNumber'])
-@Index('IDX_production_delivery_shop_date', ['shopId', 'deliveryDate'])
+@Unique(
+  'UQ_production_delivery_shop_number',
+  ['shopId', 'deliveryNumber'],
+)
+@Index(
+  'IDX_production_delivery_shop_date',
+  ['shopId', 'deliveryDate'],
+)
 export class ProductionDelivery {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string;
@@ -40,12 +46,16 @@ export class ProductionDelivery {
   @Column({ name: 'created_by', type: 'bigint' })
   createdBy!: string;
 
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  @CreateDateColumn({
+    name: 'created_at',
+    type: 'timestamptz',
+  })
   createdAt!: Date;
 
-  @OneToMany(() => ProductionDeliveryItem, (item) => item.delivery)
+  // لباس‌های تحویل‌شده
+  @OneToMany(
+    () => ProductionDeliveryItem,
+    (item) => item.delivery,
+  )
   items!: ProductionDeliveryItem[];
-
-  @OneToMany(() => ProductionDeliveryMaterial, (material) => material.delivery)
-  materials!: ProductionDeliveryMaterial[];
 }

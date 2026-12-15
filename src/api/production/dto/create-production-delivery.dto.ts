@@ -12,7 +12,7 @@ import {
 
 import { Type } from 'class-transformer';
 
-// مواد مصرف‌شده
+// مواد مصرف‌شده برای هر لباس
 export class CreateProductionDeliveryMaterialDto {
   @IsString()
   @Matches(/^[1-9]\d*$/, {
@@ -34,7 +34,7 @@ export class CreateProductionDeliveryMaterialDto {
   unitId!: string;
 
   @IsString()
-  @Matches(/^\d+(\.\d{1,3})?$/, {
+  @Matches(/^(?=.*[1-9])\d+(\.\d{1,3})?$/, {
     message: 'مقدار مصرف باید بیشتر از صفر و حداکثر سه رقم اعشار داشته باشد.',
   })
   quantity!: string;
@@ -60,8 +60,8 @@ export class CreateProductionDeliveryItemDto {
   variantId!: string;
 
   @IsString()
-  @Matches(/^\d+(\.\d{1,3})?$/, {
-    message: 'تعداد لباس باید بیشتر از صفر و حداکثر سه رقم اعشار داشته باشد.',
+  @Matches(/^[1-9]\d*$/, {
+    message: 'تعداد لباس باید یک عدد صحیح بیشتر از صفر باشد.',
   })
   quantity!: string;
 
@@ -69,6 +69,13 @@ export class CreateProductionDeliveryItemDto {
   @IsString()
   @MaxLength(1000)
   notes?: string | null;
+
+  // مواد مصرف‌شده برای همین لباس
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateProductionDeliveryMaterialDto)
+  materials?: CreateProductionDeliveryMaterialDto[];
 }
 
 // ثبت تحویل کارگاه
@@ -93,12 +100,4 @@ export class CreateProductionDeliveryDto {
   @ValidateNested({ each: true })
   @Type(() => CreateProductionDeliveryItemDto)
   items!: CreateProductionDeliveryItemDto[];
-
-  @IsArray()
-  @ArrayMinSize(1, {
-    message: 'حداقل یک قلم مواد مصرف‌شده باید ثبت شود.',
-  })
-  @ValidateNested({ each: true })
-  @Type(() => CreateProductionDeliveryMaterialDto)
-  materials!: CreateProductionDeliveryMaterialDto[];
 }

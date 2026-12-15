@@ -1,4 +1,3 @@
-
 import {
   Controller,
   Post,
@@ -6,6 +5,9 @@ import {
   Param,
   Req,
   UseGuards,
+  Get,
+  Query,
+  Patch,
 } from '@nestjs/common';
 
 import { ProductionService } from './production.service';
@@ -18,37 +20,78 @@ import { PermissionsGuard } from '../../common/guards/permissions.guard';
 import { Roles } from '../../common/decorator/roles.decorator';
 import { SystemRole } from '../users/entities/user.entity';
 import { Permissions } from '../../common/decorator/permissions.decorator';
+import { UpdateProductionDeliveryDto } from './dto/update-production-delivery.dto';
 
 @Controller('shops/:shopId/production-deliveries')
-@UseGuards(
-  JwtAuthGuard,
-  RolesGuard,
-  PermissionsGuard,
-)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 export class ProductionController {
-  constructor(
-    private readonly productionService: ProductionService,
-  ) {}
+  constructor(private readonly productionService: ProductionService) {}
 
   // =========================================
   // ثبت تحویل تولید
   // =========================================
 
   @Post()
-  @Roles(
-    SystemRole.OWNER,
-    SystemRole.EMPLOYEE,
-  )
-  @Permissions('production.create')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  // @Permissions('production.create')
   create(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
     @Body() dto: CreateProductionDeliveryDto,
   ) {
-    return this.productionService.create(
+    return this.productionService.create(req.user.id, shopId, dto);
+  }
+
+  // =========================================
+  // دریافت فهرست تحویل‌های تولید
+  // =========================================
+
+  @Get()
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  findAll(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.productionService.findAll(
       req.user.id,
       shopId,
-      dto,
+      page === undefined ? 1 : Number(page),
+      limit === undefined ? 10 : Number(limit),
     );
+  }
+
+  // =========================================
+  // دریافت جزئیات یک تحویل تولید
+  // =========================================
+
+  @Get(':deliveryId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  findOne(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('deliveryId') deliveryId: string,
+  ) {
+    return this.productionService.findOne(req.user.id, shopId, deliveryId);
+  }
+
+  // =========================================
+  // ویرایش تحویل تولید
+  // =========================================
+
+  // =========================================
+  // ویرایش تحویل تولید
+  // =========================================
+
+  @Patch(':deliveryId')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  update(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('deliveryId') deliveryId: string,
+    @Body() dto: UpdateProductionDeliveryDto,
+  ) {
+    return this.productionService.update(req.user.id, shopId, deliveryId, dto);
   }
 }
