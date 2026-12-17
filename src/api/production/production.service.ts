@@ -462,6 +462,8 @@ export class ProductionService {
         shopId,
       },
       relations: {
+        creator: true,
+        approver: true,
         items: {
           product: true,
           variant: true,
@@ -512,6 +514,8 @@ export class ProductionService {
         shopId,
       },
       relations: {
+        creator: true,
+        approver: true,
         items: {
           product: true,
           variant: true,
@@ -588,6 +592,13 @@ export class ProductionService {
 
       if (!delivery) {
         throw new NotFoundException('تحویل تولید مورد نظر پیدا نشد.');
+      }
+
+      // تحویل تأییدشده دیگر قابل ویرایش نیست.
+      if (delivery.isApproved) {
+        throw new BadRequestException(
+          'این تحویل تولید تأیید شده است و دیگر قابل ویرایش نیست.',
+        );
       }
 
       const oldDelivery = await deliveryRepository.findOne({
@@ -1146,6 +1157,8 @@ export class ProductionService {
           shopId,
         },
         relations: {
+          creator: true,
+          approver: true,
           items: {
             product: true,
             variant: true,
@@ -1161,6 +1174,64 @@ export class ProductionService {
       return {
         message: 'تحویل تولید با موفقیت ویرایش شد.',
         delivery: result,
+      };
+    });
+  }
+
+  // =========================================
+  // تأیید تحویل تولید
+  // =========================================
+
+  async approve(userId: string, shopId: string, deliveryId: string) {
+    this.validateIds(userId, shopId, deliveryId);
+
+    await this.accessControlService.validateUserShopAccess(userId, shopId);
+
+    return this.dataSource.transaction(async (manager) => {
+      const deliveryRepository = manager.getRepository(ProductionDelivery);
+
+      // قفل سند برای جلوگیری از تأیید هم‌زمان یا تغییر هم‌زمان آن
+      const delivery = await deliveryRepository
+        .createQueryBuilder('delivery')
+        .where('delivery.id = :deliveryId', { deliveryId })
+        .andWhere('delivery.shopId = :shopId', { shopId })
+        .setLock('pessimistic_write')
+        .getOne();
+
+      if (!delivery) {
+        throw new NotFoundException('تحویل تولید مورد نظر پیدا نشد.');
+      }
+
+      if (delivery.isApproved) {
+        throw new BadRequestException('این تحویل تولید قبلاً تأیید شده است.');
+      }
+
+      delivery.isApproved = true;
+      delivery.approvedBy = userId;
+      delivery.approvedAt = new Date();
+
+      await deliveryRepository.save(delivery);
+
+      const result = await deliveryRepository.findOne({
+        where: { id: deliveryId, shopId },
+        relations: {
+          creator: true,
+          approver: true,
+          items: {
+            product: true,
+            variant: true,
+            materials: {
+              product: true,
+              variant: true,
+              unit: true,
+            },
+          },
+        },
+      });
+
+      return {
+        message: 'تحویل تولید با موفقیت تأیید شد.',
+        data: result,
       };
     });
   }

@@ -12,15 +12,18 @@ import {
 
 import { ProductionService } from './production.service';
 import { CreateProductionDeliveryDto } from './dto/create-production-delivery.dto';
+import { UpdateProductionDeliveryDto } from './dto/update-production-delivery.dto';
 
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
+
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { PermissionsGuard } from '../../common/guards/permissions.guard';
+
 import { Roles } from '../../common/decorator/roles.decorator';
-import { SystemRole } from '../users/entities/user.entity';
 import { Permissions } from '../../common/decorator/permissions.decorator';
-import { UpdateProductionDeliveryDto } from './dto/update-production-delivery.dto';
+
+import { SystemRole } from '../users/entities/user.entity';
 
 @Controller('shops/:shopId/production-deliveries')
 @UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
@@ -77,8 +80,19 @@ export class ProductionController {
   }
 
   // =========================================
-  // ویرایش تحویل تولید
+  // تأیید تحویل تولید
   // =========================================
+
+  @Patch(':deliveryId/approve')
+  @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  // @Permissions('production.approve')
+  approve(
+    @Req() req: AuthenticatedRequest,
+    @Param('shopId') shopId: string,
+    @Param('deliveryId') deliveryId: string,
+  ) {
+    return this.productionService.approve(req.user.id, shopId, deliveryId);
+  }
 
   // =========================================
   // ویرایش تحویل تولید
@@ -86,6 +100,7 @@ export class ProductionController {
 
   @Patch(':deliveryId')
   @Roles(SystemRole.OWNER, SystemRole.EMPLOYEE)
+  // @Permissions('production.update')
   update(
     @Req() req: AuthenticatedRequest,
     @Param('shopId') shopId: string,
