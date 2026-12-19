@@ -24,6 +24,8 @@ import { SizesModule } from './api/sizes/sizes.module';
 import { InventoryModule } from './api/inventory/inventory.module';
 import { CategoriesModule } from './api/categories/categories.module';
 import { ProductionModule } from './api/production/production.module';
+import { CustomersModule } from './api/customers/customers.module';
+import { SalesModule } from './api/sales/sales.module';
 
 @Module({
   imports: [
@@ -57,6 +59,8 @@ import { ProductionModule } from './api/production/production.module';
     InventoryModule,
     CategoriesModule,
     ProductionModule,
+    CustomersModule,
+    SalesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -1,10 +1,7 @@
-
 export enum InventoryTransactionType {
   IN = 'in',
   OUT = 'out',
 }
-
-
 
 export enum InventoryReferenceType {
   PURCHASE = 'purchase',
