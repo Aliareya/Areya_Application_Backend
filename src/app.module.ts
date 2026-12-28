@@ -26,6 +26,7 @@ import { CategoriesModule } from './api/categories/categories.module';
 import { ProductionModule } from './api/production/production.module';
 import { CustomersModule } from './api/customers/customers.module';
 import { SalesModule } from './api/sales/sales.module';
+import { ReportsModule } from './api/reports/reports.module';
 
 @Module({
   imports: [
@@ -61,6 +62,7 @@ import { SalesModule } from './api/sales/sales.module';
     ProductionModule,
     CustomersModule,
     SalesModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
