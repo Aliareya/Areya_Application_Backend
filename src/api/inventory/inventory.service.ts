@@ -1568,4 +1568,447 @@ export class InventoryService {
       },
     };
   }
+
+  // =========================================
+  // کاهش گروهی موجودی
+  // =========================================
+
+  async removeStockBatch(manager: EntityManager, items: RemoveStockParams[]) {
+    if (!items?.length) {
+      throw new BadRequestException('اقلام خروج موجودی مشخص نشده‌اند.');
+    }
+
+    const firstItem = items[0];
+
+    const { shopId, warehouseId } = firstItem;
+
+    // تمام اقلام باید متعلق به یک دکان و انبار باشند
+    for (const item of items) {
+      if (item.shopId !== shopId || item.warehouseId !== warehouseId) {
+        throw new BadRequestException(
+          'تمام اقلام باید متعلق به یک دکان و انبار باشند.',
+        );
+      }
+
+      this.validateIds(
+        item.shopId,
+        item.warehouseId,
+        item.productId,
+        item.unitId,
+        item.referenceId,
+        item.createdBy,
+        ...(item.variantId ? [item.variantId] : []),
+      );
+
+      if (!/^\d+(\.\d{1,3})?$/.test(item.quantity)) {
+        throw new BadRequestException(
+          'مقدار خروج باید بیشتر از صفر و حداکثر دارای سه رقم اعشار باشد.',
+        );
+      }
+
+      if (this.toScaledInteger(item.quantity, 3) <= 0n) {
+        throw new BadRequestException('مقدار خروج باید بیشتر از صفر باشد.');
+      }
+
+      if (!Object.values(InventoryReferenceType).includes(item.referenceType)) {
+        throw new BadRequestException('نوع مرجع تراکنش معتبر نیست.');
+      }
+    }
+
+    const inventoryRepository = manager.getRepository(Inventory);
+    const transactionRepository = manager.getRepository(InventoryTransaction);
+    const warehouseRepository = manager.getRepository(Warehouse);
+    const productRepository = manager.getRepository(Product);
+    const variantRepository = manager.getRepository(ProductVariant);
+    const unitRepository = manager.getRepository(Unit);
+
+    // -----------------------------------------
+    // 1. دریافت انبار
+    // -----------------------------------------
+
+    const warehouse = await warehouseRepository.findOne({
+      where: {
+        id: warehouseId,
+        shopId,
+        isActive: true,
+      },
+    });
+
+    if (!warehouse) {
+      throw new NotFoundException('انبار مورد نظر پیدا نشد یا غیرفعال است.');
+    }
+
+    // -----------------------------------------
+    // 2. دریافت محصولات به‌صورت گروهی
+    // -----------------------------------------
+
+    const productIds = [...new Set(items.map((item) => item.productId))];
+
+    const products = await productRepository.find({
+      where: {
+        id: In(productIds),
+        shopId,
+        isActive: true,
+      },
+      lock: {
+        mode: 'pessimistic_write',
+      },
+      order: {
+        id: 'ASC',
+      },
+    });
+
+    const productMap = new Map(
+      products.map((product) => [String(product.id), product]),
+    );
+
+    if (products.length !== productIds.length) {
+      throw new NotFoundException('یکی از محصولات پیدا نشد یا غیرفعال است.');
+    }
+
+    // -----------------------------------------
+    // 3. دریافت واریانت‌ها به‌صورت گروهی
+    // -----------------------------------------
+
+    const variantIds = [
+      ...new Set(
+        items
+          .map((item) => item.variantId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const variants = variantIds.length
+      ? await variantRepository.find({
+          where: {
+            id: In(variantIds),
+            isActive: true,
+          },
+        })
+      : [];
+
+    const variantMap = new Map(
+      variants.map((variant) => [String(variant.id), variant]),
+    );
+
+    // -----------------------------------------
+    // 4. دریافت تمام واحدهای مورد نیاز
+    // -----------------------------------------
+
+    const unitIds = new Set<string>();
+
+    for (const item of items) {
+      unitIds.add(item.unitId);
+
+      const product = productMap.get(item.productId);
+
+      if (product?.baseUnitId) {
+        unitIds.add(String(product.baseUnitId));
+      }
+    }
+
+    const units = await unitRepository.find({
+      where: {
+        id: In([...unitIds]),
+        isActive: true,
+      },
+    });
+
+    const unitMap = new Map(units.map((unit) => [String(unit.id), unit]));
+
+    // -----------------------------------------
+    // 5. بررسی اطلاعات اقلام و تبدیل مقدارها
+    // -----------------------------------------
+
+    const validatedItems = items.map((item) => {
+      const product = productMap.get(item.productId);
+
+      if (!product) {
+        throw new NotFoundException('محصول مورد نظر پیدا نشد.');
+      }
+
+      if (product.productType === ProductType.ESSENTIAL) {
+        throw new BadRequestException('برای اقلام ضروری ثبت موجودی مجاز نیست.');
+      }
+
+      const expectedWarehouseType: Record<string, WarehouseType> = {
+        [ProductType.FABRIC]: WarehouseType.FABRIC,
+        [ProductType.TRIM]: WarehouseType.TRIM,
+        [ProductType.FINISHED_CLOTHING]: WarehouseType.FINISHED_CLOTHING,
+      };
+
+      if (
+        warehouse.warehouseType !== expectedWarehouseType[product.productType]
+      ) {
+        throw new BadRequestException('نوع انبار با نوع محصول مطابقت ندارد.');
+      }
+
+      if (!product.baseUnitId) {
+        throw new BadRequestException('واحد اصلی محصول مشخص نشده است.');
+      }
+
+      const baseUnit = unitMap.get(String(product.baseUnitId));
+
+      if (!baseUnit) {
+        throw new NotFoundException(
+          'واحد اصلی محصول مشخص نشده یا غیرفعال است.',
+        );
+      }
+
+      const enteredUnit = unitMap.get(item.unitId);
+
+      if (!enteredUnit) {
+        throw new NotFoundException(
+          'واحد اندازه‌گیری پیدا نشد یا غیرفعال است.',
+        );
+      }
+
+      // بررسی واریانت
+      let variant: ProductVariant | null = null;
+
+      if (
+        product.productType === ProductType.FINISHED_CLOTHING &&
+        !item.variantId
+      ) {
+        throw new BadRequestException(
+          'برای خروج موجودی لباس آماده، انتخاب رنگ و سایز الزامی است.',
+        );
+      }
+
+      if (product.productType === ProductType.TRIM && item.variantId) {
+        throw new BadRequestException(
+          'برای محصولات خرج‌کار ارسال مشخصات محصول مجاز نیست.',
+        );
+      }
+
+      if (item.variantId) {
+        variant = variantMap.get(item.variantId) ?? null;
+
+        if (!variant || String(variant.productId) !== String(product.id)) {
+          throw new BadRequestException(
+            'مشخصات محصول معتبر، فعال یا مربوط به این محصول نیست.',
+          );
+        }
+      }
+
+      if (
+        product.productType === ProductType.FABRIC &&
+        variant &&
+        (!variant.fabricType?.trim() || variant.sizeId !== null)
+      ) {
+        throw new BadRequestException('مشخصات پارچه انتخاب‌شده معتبر نیست.');
+      }
+
+      if (
+        product.productType === ProductType.FINISHED_CLOTHING &&
+        variant &&
+        (!variant.colorId || !variant.sizeId || variant.fabricType != null)
+      ) {
+        throw new BadRequestException('مشخصات لباس باید شامل رنگ و سایز باشد.');
+      }
+
+      // بررسی دسته‌بندی واحدها
+      if (
+        product.productType === ProductType.FABRIC &&
+        (enteredUnit.category !== UnitCategory.FABRIC ||
+          baseUnit.category !== UnitCategory.FABRIC)
+      ) {
+        throw new BadRequestException('واحد انتخاب‌شده برای پارچه معتبر نیست.');
+      }
+
+      if (
+        product.productType === ProductType.TRIM &&
+        (enteredUnit.category !== UnitCategory.TRIM ||
+          baseUnit.category !== UnitCategory.TRIM)
+      ) {
+        throw new BadRequestException(
+          'واحد انتخاب‌شده برای خرج‌کار معتبر نیست.',
+        );
+      }
+
+      if (
+        product.productType === ProductType.FINISHED_CLOTHING &&
+        (enteredUnit.category !== UnitCategory.MEASUREMENT ||
+          baseUnit.category !== UnitCategory.MEASUREMENT ||
+          enteredUnit.symbol !== 'pcs' ||
+          baseUnit.symbol !== 'pcs')
+      ) {
+        throw new BadRequestException('واحد لباس آماده باید عدد باشد.');
+      }
+
+      const lengthSymbols = ['yard', 'm', 'cm'];
+
+      const sameUnit = String(enteredUnit.id) === String(baseUnit.id);
+
+      const bothLengthUnits =
+        lengthSymbols.includes(enteredUnit.symbol) &&
+        lengthSymbols.includes(baseUnit.symbol);
+
+      if (
+        product.productType === ProductType.TRIM &&
+        (enteredUnit.symbol === 'yard' || baseUnit.symbol === 'yard')
+      ) {
+        throw new BadRequestException(
+          'استفاده از واحد یارد برای خرج‌کار مجاز نیست.',
+        );
+      }
+
+      if (!sameUnit && !bothLengthUnits) {
+        throw new BadRequestException(
+          'تبدیل این دو واحد اندازه‌گیری مجاز نیست.',
+        );
+      }
+
+      const convertedQuantity = this.convertQuantity(
+        item.quantity,
+        enteredUnit.conversionFactor,
+        baseUnit.conversionFactor,
+      );
+
+      const removedQuantity = this.toScaledInteger(convertedQuantity, 3);
+
+      if (removedQuantity <= 0n) {
+        throw new BadRequestException('مقدار خروج تبدیل‌شده معتبر نیست.');
+      }
+
+      return {
+        ...item,
+        product,
+        variant,
+        baseUnit,
+        enteredUnit,
+        removedQuantity,
+      };
+    });
+
+    // -----------------------------------------
+    // 6. دریافت و قفل موجودی‌ها به‌صورت گروهی
+    // -----------------------------------------
+
+    const inventories = await inventoryRepository
+      .createQueryBuilder('inventory')
+      .where('inventory.shopId = :shopId', { shopId })
+      .andWhere('inventory.warehouseId = :warehouseId', {
+        warehouseId,
+      })
+      .andWhere('inventory.productId IN (:...productIds)', {
+        productIds,
+      })
+      .orderBy('inventory.productId', 'ASC')
+      .addOrderBy('inventory.variantId', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
+
+    const inventoryMap = new Map<string, Inventory>();
+
+    for (const inventory of inventories) {
+      const key = `${inventory.productId}_${inventory.variantId ?? 'null'}`;
+      inventoryMap.set(key, inventory);
+    }
+
+    // -----------------------------------------
+    // 7. محاسبه مجموع خروج هر موجودی
+    // -----------------------------------------
+
+    const requiredQuantities = new Map<string, bigint>();
+
+    for (const item of validatedItems) {
+      const key = `${item.productId}_${item.variantId ?? 'null'}`;
+
+      const previous = requiredQuantities.get(key) ?? 0n;
+
+      requiredQuantities.set(key, previous + item.removedQuantity);
+    }
+
+    // -----------------------------------------
+    // 8. بررسی موجودی و آماده‌سازی تغییرات
+    // -----------------------------------------
+
+    const updatedInventories: Inventory[] = [];
+
+    for (const [key, requiredQuantity] of requiredQuantities) {
+      const inventory = inventoryMap.get(key);
+
+      if (!inventory) {
+        throw new BadRequestException(
+          'برای یکی از محصولات در انبار مورد نظر موجودی ثبت نشده است.',
+        );
+      }
+
+      const product = productMap.get(inventory.productId);
+
+      if (!product?.baseUnitId) {
+        throw new BadRequestException('واحد اصلی محصول مشخص نشده است.');
+      }
+
+      if (String(inventory.unitId) !== String(product.baseUnitId)) {
+        throw new BadRequestException(
+          'واحد موجودی فعلی با واحد اصلی محصول مطابقت ندارد.',
+        );
+      }
+
+      const currentQuantity = this.toScaledInteger(inventory.quantity, 3);
+
+      if (currentQuantity < requiredQuantity) {
+        throw new BadRequestException(
+          `موجودی کافی نیست. موجودی فعلی: ${inventory.quantity}`,
+        );
+      }
+
+      const newQuantity = currentQuantity - requiredQuantity;
+
+      updatedInventories.push({
+        ...inventory,
+        quantity: this.fromScaledInteger(newQuantity, 3),
+      });
+    }
+
+    // -----------------------------------------
+    // 9. ذخیره گروهی موجودی‌های جدید
+    // -----------------------------------------
+
+    if (updatedInventories.length) {
+      await inventoryRepository.save(updatedInventories);
+    }
+
+    // -----------------------------------------
+    // 10. ساخت تراکنش‌های خروج
+    // -----------------------------------------
+
+    const newTransactions = validatedItems.map((item) => {
+      const transactionQuantity = this.fromScaledInteger(
+        item.removedQuantity,
+        3,
+      );
+
+      return transactionRepository.create({
+        shopId,
+        warehouseId,
+        productId: item.productId,
+        variantId: item.variantId ?? null,
+        unitId: item.baseUnit.id,
+        transactionType: InventoryTransactionType.OUT,
+        quantity: transactionQuantity,
+        referenceType: item.referenceType,
+        referenceId: item.referenceId,
+        notes: item.notes?.trim() || null,
+        createdBy: item.createdBy,
+      });
+    });
+
+    // -----------------------------------------
+    // 11. ذخیره گروهی تاریخچه تراکنش‌ها
+    // -----------------------------------------
+
+    const savedTransactions = await transactionRepository.save(newTransactions);
+
+    return {
+      message: 'موجودی اقلام با موفقیت کاهش یافت.',
+      inventories: updatedInventories,
+      transactions: savedTransactions,
+    };
+  }
+
+
+  
 }

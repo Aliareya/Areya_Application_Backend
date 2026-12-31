@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 
 import { Sale } from './entities/sale.entity';
 import { SaleItem } from './entities/sale-item.entity';
@@ -32,7 +32,7 @@ import { UpdateSalePaymentDto } from './dto/update-sale-payment.dto';
 import { CreateSaleRefundDto } from './dto/create-sale-refund.dto';
 import { UpdateSaleRefundDto } from './dto/update-sale-refund.dto';
 
-import { InventoryService } from '../inventory/inventory.service';
+import { InventoryService, RemoveStockParams } from '../inventory/inventory.service';
 
 import { AccessControlService } from '../../common/access-control/access-control.service';
 import { InventoryReferenceType } from '../inventory/enums/inventory.enum';
@@ -175,103 +175,131 @@ export class SalesService {
   // بررسی محصول، تنوع و واحد
   // ==========================================
 
-  private async validateSaleItem(
+  private async validateSaleItems(
     manager: EntityManager,
     shopId: string,
-    item: {
-      productId: string;
-      variantId?: string;
-      unitId: string;
-      quantity: number;
-      unitPrice: number;
-    },
+    items: CreateSaleDto['items'],
   ) {
-    this.validateIds(item.productId, item.unitId);
+    // اعتبارسنجی شناسه‌ها و ورودی‌ها
+    for (const item of items) {
+      this.validateIds(item.productId, item.unitId);
 
-    if (!item.variantId) {
-      throw new BadRequestException(
-        'برای فروش لباس آماده، انتخاب رنگ و سایز الزامی است.',
-      );
+      if (!item.variantId) {
+        throw new BadRequestException(
+          'برای فروش لباس آماده، انتخاب رنگ و سایز الزامی است.',
+        );
+      }
+
+      this.validateIds(item.variantId);
+
+      if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+        throw new BadRequestException('تعداد لباس باید بیشتر از صفر باشد.');
+      }
+
+      if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
+        throw new BadRequestException('قیمت هر لباس معتبر نیست.');
+      }
     }
 
-    this.validateIds(item.variantId);
+    const productIds = [...new Set(items.map((item) => item.productId))];
+    const variantIds = [...new Set(items.map((item) => item.variantId!))];
+    const unitIds = [...new Set(items.map((item) => item.unitId))];
 
-    const product = await manager.getRepository(Product).findOne({
+    const productRepo = manager.getRepository(Product);
+    const variantRepo = manager.getRepository(ProductVariant);
+    const unitRepo = manager.getRepository(Unit);
+
+    // دریافت گروهی محصولات
+    const products = await productRepo.find({
       where: {
-        id: item.productId,
+        id: In(productIds),
         shopId,
         isActive: true,
       },
     });
 
-    if (!product) {
-      throw new NotFoundException('محصول پیدا نشد یا غیرفعال است.');
-    }
-
-    if (product.productType !== ProductType.FINISHED_CLOTHING) {
-      throw new BadRequestException('فقط لباس‌های آماده قابل فروش هستند.');
-    }
-
-    const variant = await manager.getRepository(ProductVariant).findOne({
+    // دریافت گروهی تنوع‌ها
+    const variants = await variantRepo.find({
       where: {
-        id: item.variantId,
-        productId: product.id,
+        id: In(variantIds),
         isActive: true,
       },
     });
 
-    if (!variant) {
-      throw new NotFoundException('تنوع انتخاب‌شده پیدا نشد یا غیرفعال است.');
-    }
-
-    if (!variant.colorId || !variant.sizeId) {
-      throw new BadRequestException('تنوع لباس باید دارای رنگ و سایز باشد.');
-    }
-
-    const unit = await manager.getRepository(Unit).findOne({
+    // دریافت گروهی واحدها
+    const units = await unitRepo.find({
       where: {
-        id: item.unitId,
+        id: In(unitIds),
         isActive: true,
       },
     });
 
-    if (!unit) {
-      throw new NotFoundException('واحد انتخاب‌شده پیدا نشد یا غیرفعال است.');
-    }
-
-    if (
-      unit.category !== UnitCategory.MEASUREMENT ||
-      unit.symbol.toLowerCase() !== 'pcs'
-    ) {
-      throw new BadRequestException(
-        'واحد فروش لباس آماده باید عدد (pcs) باشد.',
-      );
-    }
-
-    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-      throw new BadRequestException('تعداد لباس باید بیشتر از صفر باشد.');
-    }
-
-    if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
-      throw new BadRequestException('قیمت هر لباس معتبر نیست.');
-    }
-
-    const quantity = this.formatQuantity(this.toScaledInt(item.quantity, 1000));
-
-    const lineTotalCents = this.calculateLineTotal(
-      item.quantity,
-      item.unitPrice,
+    const productMap = new Map(
+      products.map((product) => [String(product.id), product]),
     );
 
-    return {
-      product,
-      variant,
-      unit,
-      quantity,
-      unitPrice: this.formatMoney(this.toScaledInt(item.unitPrice, 100)),
-      lineTotal: this.formatMoney(lineTotalCents),
-      lineTotalCents,
-    };
+    const variantMap = new Map(
+      variants.map((variant) => [String(variant.id), variant]),
+    );
+
+    const unitMap = new Map(units.map((unit) => [String(unit.id), unit]));
+
+    // اعتبارسنجی و آماده‌سازی اقلام
+    return items.map((item) => {
+      const product = productMap.get(String(item.productId));
+
+      if (!product) {
+        throw new NotFoundException('محصول پیدا نشد یا غیرفعال است.');
+      }
+
+      if (product.productType !== ProductType.FINISHED_CLOTHING) {
+        throw new BadRequestException('فقط لباس‌های آماده قابل فروش هستند.');
+      }
+
+      const variant = variantMap.get(String(item.variantId));
+
+      if (!variant || String(variant.productId) !== String(product.id)) {
+        throw new NotFoundException('تنوع انتخاب‌شده پیدا نشد یا غیرفعال است.');
+      }
+
+      if (!variant.colorId || !variant.sizeId) {
+        throw new BadRequestException('تنوع لباس باید دارای رنگ و سایز باشد.');
+      }
+
+      const unit = unitMap.get(String(item.unitId));
+
+      if (!unit) {
+        throw new NotFoundException('واحد انتخاب‌شده پیدا نشد یا غیرفعال است.');
+      }
+
+      if (
+        unit.category !== UnitCategory.MEASUREMENT ||
+        unit.symbol.toLowerCase() !== 'pcs'
+      ) {
+        throw new BadRequestException(
+          'واحد فروش لباس آماده باید عدد (pcs) باشد.',
+        );
+      }
+
+      const quantity = this.formatQuantity(
+        this.toScaledInt(item.quantity, 1000),
+      );
+
+      const lineTotalCents = this.calculateLineTotal(
+        item.quantity,
+        item.unitPrice,
+      );
+
+      return {
+        product,
+        variant,
+        unit,
+        quantity,
+        unitPrice: this.formatMoney(this.toScaledInt(item.unitPrice, 100)),
+        lineTotal: this.formatMoney(lineTotalCents),
+        lineTotalCents,
+      };
+    });
   }
 
   // ==========================================
@@ -310,12 +338,16 @@ export class SalesService {
   ): Promise<bigint> {
     const warehouse = await this.getFinishedWarehouse(manager, shopId);
 
+    // اعتبارسنجی گروهی اقلام فروش
+    const validatedItems = await this.validateSaleItems(manager, shopId, items);
+
     let totalCents = 0n;
 
-    for (const item of items) {
-      const validated = await this.validateSaleItem(manager, shopId, item);
+    // ساخت اقلام فاکتور
+    const saleItems = validatedItems.map((validated) => {
+      totalCents += validated.lineTotalCents;
 
-      const saleItem = manager.getRepository(SaleItem).create({
+      return manager.getRepository(SaleItem).create({
         saleId: sale.id,
         productId: validated.product.id,
         variantId: validated.variant.id,
@@ -324,24 +356,27 @@ export class SalesService {
         unitPrice: validated.unitPrice,
         lineTotal: validated.lineTotal,
       });
+    });
 
-      await manager.getRepository(SaleItem).save(saleItem);
+    // ذخیره گروهی اقلام فروش
+    await manager.getRepository(SaleItem).save(saleItems);
 
-      await this.inventoryService.removeStock(manager, {
-        shopId,
-        warehouseId: warehouse.id,
-        productId: validated.product.id,
-        variantId: validated.variant.id,
-        unitId: validated.unit.id,
-        quantity: validated.quantity,
-        referenceType: InventoryReferenceType.SALE,
-        referenceId: sale.id,
-        createdBy,
-        notes: `فروش فاکتور ${sale.invoiceNumber}`,
-      });
+    // ساخت اطلاعات خروج موجودی
+    const stockItems: RemoveStockParams[] = validatedItems.map((validated) => ({
+      shopId,
+      warehouseId: warehouse.id,
+      productId: validated.product.id,
+      variantId: validated.variant.id,
+      unitId: validated.unit.id,
+      quantity: validated.quantity,
+      referenceType: InventoryReferenceType.SALE,
+      referenceId: sale.id,
+      createdBy,
+      notes: `فروش فاکتور ${sale.invoiceNumber}`,
+    }));
 
-      totalCents += validated.lineTotalCents;
-    }
+    // کاهش گروهی موجودی
+    await this.inventoryService.removeStockBatch(manager, stockItems);
 
     return totalCents;
   }

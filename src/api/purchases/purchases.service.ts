@@ -718,7 +718,10 @@ export class PurchasesService {
       },
       relations: {
         product: true,
-        variant: true,
+        variant: {
+          color:true,
+          size:true
+        },
         unit: true,
       },
       order: {
