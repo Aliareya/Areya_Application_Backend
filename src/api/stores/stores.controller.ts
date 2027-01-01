@@ -10,6 +10,7 @@ import {
   Req,
   UploadedFile,
   UseInterceptors,
+  Query,
 } from '@nestjs/common';
 
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -26,7 +27,9 @@ import { Roles } from '../../common/decorator/roles.decorator';
 import { SystemRole } from '../users/entities/user.entity';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
 import { StoreStatus } from './entities/store.entity';
-import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { OwnerGuard } from '../../common/guards/owner.guard';
+import { ShopStatus } from '../shops/entities/shop.entity';
 
 @Controller('stores')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -82,6 +85,25 @@ export class StoresController {
   @Roles(SystemRole.SUPER_ADMIN)
   findAll() {
     return this.storesService.findAll();
+  }
+
+  // Get all shops belonging to owner's store
+  @Get(':storeId/shops')
+  @Roles(SystemRole.OWNER)
+  @UseGuards(OwnerGuard)
+  getStoreShops(
+    @Param('storeId') storeId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('status') status?: ShopStatus,
+  ) {
+    return this.storesService.getStoreShops(storeId, {
+      page: page === undefined ? 1 : Number(page),
+      limit: limit === undefined ? 10 : Number(limit),
+      search,
+      status,
+    });
   }
 
   @Roles(SystemRole.SUPER_ADMIN, SystemRole.OWNER)

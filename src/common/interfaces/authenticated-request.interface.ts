@@ -6,4 +6,7 @@ export interface AuthenticatedRequest extends Request {
     id: string;
     systemRole: SystemRole;
   };
+  store: {
+    id: string;
+  };
 }

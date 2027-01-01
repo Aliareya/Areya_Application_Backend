@@ -19,6 +19,7 @@ import { User, SystemRole } from '../users/entities/user.entity';
 import { CreateStoreDto } from './dto/create-store.dto';
 import { CloudinaryService } from '../../cloudinary/cloudinary.service';
 import { UpdateStoreDto } from './dto/update-store.dto';
+import { Shop, ShopStatus } from '../shops/entities/shop.entity';
 
 interface AuthenticatedRequest {
   user?: {
@@ -466,5 +467,94 @@ export class StoresService {
 
       throw error;
     }
+  }
+
+  // Get all shops by Store ID (Owner)
+  async getStoreShops(
+    storeId: string,
+    query: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      status?: ShopStatus;
+    },
+  ) {
+    this.validateId(storeId);
+
+    const page = Number(query.page ?? 1);
+    const limit = Number(query.limit ?? 10);
+
+    if (!Number.isInteger(page) || page < 1) {
+      throw new BadRequestException('شماره صفحه معتبر نیست.');
+    }
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      throw new BadRequestException('تعداد نتایج باید بین ۱ تا ۱۰۰ باشد.');
+    }
+
+    if (query.status && !Object.values(ShopStatus).includes(query.status)) {
+      throw new BadRequestException('وضعیت دوکان معتبر نیست.');
+    }
+
+    const shopRepository = this.dataSource.getRepository(Shop);
+
+    const queryBuilder = shopRepository
+      .createQueryBuilder('shop')
+      .where('shop.storeId = :storeId', { storeId })
+      .select([
+        'shop.id',
+        'shop.storeId',
+        'shop.name',
+        'shop.slug',
+        'shop.phone',
+        'shop.address',
+        'shop.logo',
+        'shop.status',
+        'shop.createdAt',
+        'shop.updatedAt',
+      ]);
+
+    // Search
+    if (query.search?.trim()) {
+      const search = `%${query.search.trim()}%`;
+
+      queryBuilder.andWhere(
+        `(
+          shop.name ILIKE :search
+          OR shop.phone ILIKE :search
+          OR shop.address ILIKE :search
+        )`,
+        { search },
+      );
+    }
+
+    // Filter by status
+    if (query.status) {
+      queryBuilder.andWhere('shop.status = :status', { status: query.status });
+    }
+
+    // Pagination
+    queryBuilder
+      .orderBy('shop.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [shops, total] = await queryBuilder.getManyAndCount();
+
+    return {
+      success: true,
+      message: 'لیست دوکان‌ها موفقانه دریافت شد.',
+      data: {
+        shops,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: page * limit < total,
+          hasPreviousPage: page > 1,
+        },
+      },
+    };
   }
 }
